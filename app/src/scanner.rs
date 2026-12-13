@@ -206,24 +206,42 @@ pub fn install_update(path: &str) -> Result<String, String> {
     .map_err(|error: jni::errors::Error| error.to_string())
 }
 
-pub fn open_limits() -> Result<(), String> {
+/// Runs an app-limits command (see Limits.java) and returns the JSON reply.
+pub fn limits(command: &str) -> Result<String, String> {
     let app = APP.get().ok_or("Android activity unavailable")?;
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
     vm.attach_current_thread(|env| {
         let raw = app.activity_as_ptr().cast();
         let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
-        env.call_method(
-            activity.as_ref(),
-            jni_str!("openLimits"),
-            jni_sig!("()V"),
-            &[],
-        )?;
-        Ok(())
+        let command = JString::from_str(env, command)?;
+        let result = env
+            .call_method(
+                activity.as_ref(),
+                jni_str!("limits"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+                &[JValue::Object(command.as_ref())],
+            )?
+            .l()?;
+        env.cast_local::<JString>(result)?.try_to_string(env)
     })
     .map_err(|error: jni::errors::Error| error.to_string())
 }
 
-/// Latest message from the Java side (setup progress or "paired:<id>#<token>").
+/// Wi-Fi network the phone is on, or empty when Android will not say.
+pub fn current_wifi() -> Result<String, String> {
+    let app = APP.get().ok_or("Android activity unavailable")?;
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| {
+        let raw = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        let result = env
+            .call_method(activity.as_ref(), jni_str!("currentWifi"), jni_sig!("()Ljava/lang/String;"), &[])?
+            .l()?;
+        env.cast_local::<JString>(result)?.try_to_string(env)
+    })
+    .map_err(|error: jni::errors::Error| error.to_string())
+}
+
 pub fn take_report() -> Result<Option<String>, String> {
     let app = APP.get().ok_or("Android activity unavailable")?;
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };

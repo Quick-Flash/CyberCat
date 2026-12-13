@@ -1,6 +1,6 @@
 # DigiCat companion plan
 
-Status as of 2026-12-13: sections 1, 3, and 4 are built and await device tests. Section 2 has the cat appearance generator only. Section 5 has its plan but no CI or updater yet. Sections 6–8 are not started. Open items are marked **Remaining**.
+Status as of 2026-12-13: everything is built and pushed to Quick-Flash/CyberCat; what is left is device testing, marked **Remaining** in each section, then deleting this file.
 
 DigiCat Companion will show the household, warn when a cat needs care, and optionally remind you when you spend too long in a chosen Android app. Cat data stays on local Wi-Fi. App usage stays on the phone. Keep building the Android interface in Zgui at the fork and revision used by Roamlog.
 
@@ -35,7 +35,9 @@ Build **My Cats** around portraits, five labeled stat bars, and a short care cal
 
 Before signing off on shared artwork, compare renders for each life stage and representative combinations of coats, ears, body shapes, and bellies. Check a normal cat and an urgent alert on both displays, including phone dark mode. Add new appearance options to both previews when the firmware gains them.
 
-**Remaining:** `design/generate.py` covers cat palette and geometry only. Add semantic stat and alert colors (RGB565 and CSS variables with light and dark palettes) and shared care icons. Add phone dark mode. Run `design/generate.py --check` from the build scripts. Move App Limits and Settings off My Cats into their own screens. Do the render comparison above.
+**Done:** `design/theme.json` (stat, level, alert colours and the phone's light and dark palettes) and `design/icons.json` (stat icons as simple shapes on a 24-unit grid) feed `design/generate.py`, which writes `theme.h`, `icons.h`, `theme.css`, and `design.rs`; CI runs it with `--check`. The board draws stat icons from the generated bitmaps; the phone draws the same bitmaps in the board's RGB565 colours, pixelated like the portraits. Portraits come from the board's own renderer, so the generated Rust cat palette and the CSS cat were removed. The app has My Cats, Limits, and Settings tabs, follows the phone's dark mode, and fills in the current Wi-Fi name and the last password used for it.
+
+**Remaining:** look at the board's stat row after the icon change, and the urgent alert on both displays.
 
 ## 3. Add care alerts without a continuous service
 

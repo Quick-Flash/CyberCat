@@ -97,7 +97,9 @@ static void setupWiFi(bool configure) {
   WiFiManager portal;
   portal.setDebugOutput(false);
   portal.setConfigPortalBlocking(false);
-  portal.setSaveConnectTimeout(5);
+  // Leave the portal as soon as details are saved; a slow first connect is retried below.
+  portal.setSaveConnectTimeout(20);
+  portal.setBreakAfterConfig(true);
   portal.setConnectTimeout(20);
 #ifdef CYBERCAT_LOCAL_STATUS
   // The app reads this while on the setup hotspot: being there is the pairing step.
@@ -111,20 +113,30 @@ static void setupWiFi(bool configure) {
   });
 #endif
   portal.startConfigPortal(SETUP_WIFI_SSID, SETUP_WIFI_PASSWORD);
-  bool released = false;
+  bool released = false, saved = false;
   const uint32_t started = millis();
   while (portal.getConfigPortalActive() && millis() - started < 180000) {
     int32_t x, y;
     if (!lcd.getTouch(&x, &y)) released = true;
     else if (released && x >= 14 && x < lcd.width() - 14 && y >= cancelY && y < cancelY + 48) break;
     if (portal.process()) {
-      saveConnectedWiFi();
+      saved = true;
       break;
     }
     delay(10);
   }
   if (portal.getConfigPortalActive()) portal.stopConfigPortal();
-  if (WiFi.status() != WL_CONNECTED) connectSavedWiFi();
+  if (saved && WiFi.status() != WL_CONNECTED) {
+    lcd.fillScreen(pal::paper);
+    lcd.setTextColor(pal::ink);
+    lcd.drawString("Connecting to Wi-Fi...", lcd.width() / 2, 150);
+    WiFi.mode(WIFI_STA);
+    WiFi.begin();  // the details just saved
+    const uint32_t waitStart = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 20000) delay(100);
+  }
+  if (WiFi.status() == WL_CONNECTED) saveConnectedWiFi();
+  else connectSavedWiFi();
 }
 
 static void updateNetworkClock() {

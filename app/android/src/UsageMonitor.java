@@ -78,7 +78,7 @@ public class UsageMonitor extends Service {
         super.onDestroy();
     }
 
-    private static long todayStart() {
+    static long todayStart() {
         Calendar calendar = Calendar.getInstance();
         calendar.set(Calendar.HOUR_OF_DAY, 0);
         calendar.set(Calendar.MINUTE, 0);

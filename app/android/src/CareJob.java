@@ -115,10 +115,15 @@ public class CareJob extends JobService {
         manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Cat care", NotificationManager.IMPORTANCE_DEFAULT));
         Intent open = new Intent(this, CompanionActivity.class);
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        String message = alert.equals("vet") ? name + " needs a vet" : name + " is sick";
+        // Same words as the board, plus what to do there.
+        String title = alert.equals("vet") ? name + " needs the vet" : name + " is sick";
+        String action = alert.equals("vet")
+                ? "On CyberCat, open the Vet clinic and book a Vet visit."
+                : "On CyberCat, open the Vet clinic and give Medicine.";
         Notification notification = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("CyberCat needs care")
-                .setContentText(message).setContentIntent(tap).setAutoCancel(true).build();
+                .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title)
+                .setContentText(action).setStyle(new Notification.BigTextStyle().bigText(action))
+                .setContentIntent(tap).setAutoCancel(true).build();
         manager.notify((id + alert).hashCode(), notification);
     }
 }

@@ -1,6 +1,8 @@
 #include "ui.h"
 #include "art.h"
 #include "config.h"
+#include "icons.h"
+#include "theme.h"
 #include <Preferences.h>
 #include <time.h>
 #ifdef CYBERCAT_LOCAL_STATUS
@@ -284,6 +286,23 @@ uint16_t blend(uint16_t day, uint16_t night, float darkness) {
   int g = lroundf(((day >> 5) & 63) * (1 - darkness) + ((night >> 5) & 63) * darkness);
   int b = lroundf((day & 31) * (1 - darkness) + (night & 31) * darkness);
   return (r << 11) | (g << 5) | b;
+}
+
+// Stat icon from the shared artwork in design/icons.json, blended over bg.
+void drawStatIcon(lgfx::LovyanGFX& g, int cx, int cy, const icons::Icon& icon, uint16_t stat, uint16_t bg) {
+  uint16_t pixels[icons::SIZE * icons::SIZE];
+  for (uint16_t& pixel : pixels) pixel = bg;
+  for (int l = 0; l < icon.count; ++l) {
+    const icons::Layer& layer = icon.layers[l];
+    const uint16_t color = layer.role == icons::Role::Stat ? stat : layer.role == icons::Role::Ink ? theme::ink : theme::white;
+    for (int i = 0; i < icons::SIZE * icons::SIZE; ++i) {
+      if (layer.alpha[i]) pixels[i] = blend(pixels[i], color, layer.alpha[i] / 15.0f);
+    }
+  }
+  const int x0 = cx - icons::SIZE / 2, y0 = cy - icons::SIZE / 2;
+  g.startWrite();
+  for (int i = 0; i < icons::SIZE * icons::SIZE; ++i) g.drawPixel(x0 + i % icons::SIZE, y0 + i / icons::SIZE, pixels[i]);
+  g.endWrite();
 }
 
 float daylightDarkness(bool asleep) {
@@ -1678,17 +1697,11 @@ void Ui::drawStats(bool force) {
     _lcd.fillRect(x, y, 45, 21, BG);
     const int ix = x + 8, iy = y + 10;
     switch (i) {
-      case 0: drawFish(_lcd, ix, iy, 7, rgb(240, 140, 60)); break;
-      case 1: drawBall(_lcd, ix, iy, 6, pal::red); break;
-      case 2: drawBolt(_lcd, ix, iy, 7, pal::yellow); break;
-      case 3: drawHeart(_lcd, ix, iy - 1, 5, pal::pink); break;
-      case 4: {
-        const uint16_t cross = sick || pct < 30 ? pal::red : rgb(53, 137, 95);
-        _lcd.fillRoundRect(ix - 6, iy - 6, 13, 13, 3, cross);
-        _lcd.fillRect(ix - 1, iy - 4, 3, 9, pal::white);
-        _lcd.fillRect(ix - 4, iy - 1, 9, 3, pal::white);
-        break;
-      }
+      case 0: drawStatIcon(_lcd, ix, iy, icons::food, theme::food, BG); break;
+      case 1: drawStatIcon(_lcd, ix, iy, icons::play, theme::play, BG); break;
+      case 2: drawStatIcon(_lcd, ix, iy, icons::energy, theme::energy, BG); break;
+      case 3: drawStatIcon(_lcd, ix, iy, icons::love, theme::love, BG); break;
+      case 4: drawStatIcon(_lcd, ix, iy, icons::health, sick || pct < theme::healthAlertBelow ? theme::critical : theme::health, BG); break;
     }
     if (i == _percentMeter || i == 4) {
       char label[6];
@@ -1700,7 +1713,7 @@ void Ui::drawStats(bool force) {
       continue;
     }
     const int bx = x + 17, bw = 27, by = y + 7, bh = 7;
-    uint16_t c = pct > 50 ? pal::green : pct > 25 ? pal::yellow : pal::red;
+    const uint16_t c = theme::level(pct);
     _lcd.fillRoundRect(bx, by, bw, bh, 3, BAR_BG);
     const int fw = max(pct > 0 ? 3 : 0, bw * pct / 100);
     if (fw) _lcd.fillRoundRect(bx, by, fw, bh, 3, c);
@@ -4862,7 +4875,9 @@ void Ui::onPress(Hit hit) {
       _configureWiFi();
       _lcd.setBrightness(_brightness);
       _lastTouch = millis();
-      drawOptions();
+      // Back to the cat once setup ends; Options stays one tap away.
+      _mode = Mode::Play;
+      redrawAll();
       break;
     case Hit::Calibrate:
       _recalibrateTouch();

@@ -1,4 +1,4 @@
-mod cat_looks;
+mod design;
 #[cfg(target_os = "android")]
 mod scanner;
 mod updates;
@@ -10,8 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 use zgui::prelude::*;
-use zgui_ui::{ButtonProps, InputProps};
-use zgui_ui_tokens::ThemeProviderProps;
+use zgui_ui::{ButtonProps, ButtonVariant, InputProps};
+use zgui_ui_tokens::{Theme, ThemeProviderProps};
 use zgui_image::ImageBytes;
 
 // Payload version this app understands. Boards that send less are too old for full display.
@@ -25,6 +25,9 @@ struct Status {
     /// Board's address on the home Wi-Fi; Bluetooth replies carry it so the app can switch back.
     #[serde(default)]
     ip: Option<String>,
+    /// The paired phone is over an app limit and the cat is sulking.
+    #[serde(default)]
+    agitated: Option<bool>,
     cats: Vec<Cat>,
 }
 
@@ -54,7 +57,10 @@ struct Cat {
 struct State {
     address: RwSignal<String, LocalStorage>,
     status: RwSignal<Option<Status>, LocalStorage>,
+    /// Results of actions the user took (setup, updates); refresh never overwrites it.
     message: RwSignal<String, LocalStorage>,
+    /// How the app reaches the board right now.
+    link: RwSignal<String, LocalStorage>,
     target: RwSignal<String, LocalStorage>,
     busy: RwSignal<bool, LocalStorage>,
     last_update: RwSignal<Option<Instant>, LocalStorage>,
@@ -74,6 +80,8 @@ struct State {
     /// Board's Bluetooth address, found during setup.
     ble: RwSignal<Option<String>, LocalStorage>,
     ble_file: Option<PathBuf>,
+    /// Home Wi-Fi passwords the user typed, by network name, so setting up another cat needs no typing.
+    wifi_file: Option<PathBuf>,
 }
 
 fn fetch(address: String) -> Result<Status, String> {
@@ -181,7 +189,7 @@ fn refresh(state: State) {
     }
     state.busy.set(true);
     if state.last_update.get_untracked().is_none() {
-        state.message.set("Connecting…".into());
+        state.link.set("Connecting…".into());
     }
     let requested = address.clone();
     let expected_id = state.device_id.get_untracked();
@@ -280,11 +288,8 @@ fn refresh(state: State) {
                 state.last_update.set(Some(Instant::now()));
                 if old_firmware {
                     state.message.set("CyberCat firmware is older than this app. Update the board to see every stat.".into());
-                } else if via_ble {
-                    state.message.set("Connected over Bluetooth".into());
-                } else {
-                    state.message.set("Connected on local Wi‑Fi".into());
                 }
+                state.link.set(if via_ble { "Connected over Bluetooth" } else { "Connected over Wi‑Fi" }.into());
                 if let Some(path) = &state.address_file
                     && std::fs::read_to_string(path).ok().as_deref() != Some(&resolved)
                     && std::fs::write(path, &resolved).is_err()
@@ -295,7 +300,7 @@ fn refresh(state: State) {
                 }
             }
             Err(error) => {
-                state.message.set(format!("Can’t reach CyberCat: {error}"));
+                state.link.set(format!("Can’t reach CyberCat: {error}"));
             }
         }
     });
@@ -442,8 +447,7 @@ fn install_update(state: State) {
 fn Companion() -> impl IntoView {
     let state = use_local_context::<State>().expect("app state");
     #[cfg(target_os = "android")]
-    zgui::app::android::system_bar_theme(Some(false));
-    // Startup update check is off until the accessibility panic below is understood.
+    zgui::app::android::system_bar_theme(None);
     refresh(state.clone());
     let tick = RwSignal::new_local(Instant::now());
     let clock = set_interval(Duration::from_secs(1), move || tick.set(Instant::now()));
@@ -471,108 +475,398 @@ fn Companion() -> impl IntoView {
         });
         on_cleanup_local(move || drop(report_timer));
     }
-    let connect_state = state.clone();
-    let message_state = state.clone();
-    let visible_state = state.clone();
-    let cats_state = state.clone();
-    let updated_state = state.clone();
-    #[cfg(target_os = "android")]
-    let care_button = {
-        let care_state = state.clone();
-        let label_state = state.clone();
-        view! { Button(on:click=move |_| {
-            let enabled = !care_state.care_enabled.get_untracked();
-            care_state.care_enabled.set(enabled);
-            if let Some(path) = &care_state.care_file {
-                let _ = std::fs::write(path, if enabled {"on"} else {"off"});
-            }
-            let address = care_state.target.get_untracked();
-            let id = care_state.device_id.get_untracked().unwrap_or_default();
-            if let Err(error) = scanner::configure_care(enabled, &address, &id) {
-                care_state.message.set(error);
-            }
-        }) {{move ||if label_state.care_enabled.get() {"Care alerts on"} else {"Enable care alerts"}}} }
-    };
-    #[cfg(not(target_os = "android"))]
-    let care_button = ();
-    #[cfg(target_os = "android")]
-    let limits_button = {
-        let token = state.token;
-        view! {
-            column(class="setup") {
-                Button(on:click=move |_| { let _ = scanner::open_limits(); }) {"App limits"}
-                if move ||token.with(Option::is_none) {
-                    text(class="hint") {"Set up CyberCat Wi‑Fi from this app so your cat reacts when you go over an app limit."}
+    // 0 My Cats, 1 Limits, 2 Settings.
+    let tab = RwSignal::new_local(0u8);
+    view! {
+        ThemeProvider(light=Signal::stored_local(light_theme()),dark=Signal::stored_local(dark_theme())) {
+            column(class="app") {
+                scroll(class="page") {
+                    column(class="screen") {
+                        if move ||tab.get() == 0 { Cats(tick=tick,tab=tab) }
+                        else { if move ||tab.get() == 1 { Limits() } else { Settings() } }
+                    }
+                }
+                row(class="tabs") {
+                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 0,on:click=move |_|tab.set(0)) {"My Cats"}
+                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 1,on:click=move |_|tab.set(1)) {"Limits"}
+                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 2,on:click=move |_|tab.set(2)) {"Settings"}
                 }
             }
         }
+    }
+}
+
+/// zgui's own widgets (buttons, inputs) take their surfaces from the shared palette in theme.css.
+fn light_theme() -> Theme {
+    Theme::light().with_css(THEME_TOKENS)
+}
+
+fn dark_theme() -> Theme {
+    Theme::dark().with_css(THEME_TOKENS)
+}
+
+const THEME_TOKENS: &str = "--zui-color-background: var(--cc-background);
+    --zui-color-foreground: var(--cc-text);
+    --zui-color-card: var(--cc-card);
+    --zui-color-card-foreground: var(--cc-text);
+    --zui-color-primary: var(--cc-accent);
+    --zui-color-primary-foreground: var(--cc-accent-text);
+    --zui-color-ring: var(--cc-accent);
+    --zui-color-secondary: var(--cc-track);
+    --zui-color-secondary-foreground: var(--cc-text);
+    --zui-color-muted: var(--cc-track);
+    --zui-color-muted-foreground: var(--cc-muted);
+    --zui-color-input: var(--cc-track);
+    --zui-color-border: var(--cc-track);";
+
+#[component]
+fn Cats(tick: RwSignal<Instant, LocalStorage>, tab: RwSignal<u8, LocalStorage>) -> impl IntoView {
+    let state = use_local_context::<State>().expect("app state");
+    let status = state.status;
+    let link = state.link;
+    let last_update = state.last_update;
+    let message = state.message;
+    let has_status = move || status.with(Option::is_some);
+    let entries = move || {
+        status.with(|value| {
+            value.as_ref().map_or_else(Vec::new, |s| {
+                s.cats.iter().enumerate().map(|(index, cat)| (cat.id.unwrap_or(index as u32), index)).collect::<Vec<_>>()
+            })
+        })
     };
-    #[cfg(not(target_os = "android"))]
-    let limits_button = ();
-    #[cfg(target_os = "android")]
-    let wifi_setup = {
-        let ssid = RwSignal::new_local(String::new());
-        let password = RwSignal::new_local(String::new());
-        let message = state.message;
-        view! {
-            column(class="setup") {
-                text(class="hint") {"New CyberCat? On CyberCat open Options → Set up Wi-Fi, then send it your home Wi-Fi."}
-                Input(value=ssid,label="Home Wi-Fi name",placeholder="Wi-Fi name")
-                Input(value=password,label="Home Wi-Fi password",placeholder="Password")
-                Button(on:click=move |_| {
-                    let name = ssid.get_untracked();
-                    if name.trim().is_empty() {
-                        message.set("Enter your home Wi-Fi name".to_owned());
-                    } else if let Err(error) = scanner::setup_wifi(name.trim(), &password.get_untracked()) {
-                        message.set(error);
-                    }
-                }) {"Set up CyberCat Wi-Fi"}
-            }
+    let connection = move || {
+        let now = tick.get();
+        let age = last_update.get().map(|at| now.saturating_duration_since(at).as_secs());
+        match age {
+            Some(age) => format!("{} · updated {age}s ago", link.get()),
+            None => link.get(),
         }
     };
-    #[cfg(not(target_os = "android"))]
-    let wifi_setup = ();
+    let agitated = move || status.with(|s| s.as_ref().and_then(|s| s.agitated).unwrap_or(false));
+    view! {
+        text(class="title") {"My Cats"}
+        text(class="connection") {{connection}}
+        if move ||!message.with(String::is_empty) {
+            text(class="message") {{move ||message.get()}}
+        }
+        if move ||agitated() {
+            text(class="callout") {"Too much phone: your cat is sulking until you put it down."}
+        }
+        if move ||!has_status() {
+            column(class="card empty") {
+                text(class="name") {"No CyberCat yet"}
+                text(class="hint") {"Set one up from Settings. Your phone joins its setup Wi‑Fi, gives it your home Wi‑Fi, and pairs over Bluetooth."}
+                Button(on:click=move |_|tab.set(2)) {"Set up CyberCat"}
+            }
+        }
+        for entry in move ||entries(), key=|entry: &(u32,usize)|entry.0 {
+            CatCard(status=status,portraits=state.portraits,index=entry.1)
+        }
+    }
+}
+
+#[component]
+fn Settings() -> impl IntoView {
+    let state = use_local_context::<State>().expect("app state");
+    let message = state.message;
+    let link = state.link;
+    let connect_state = state.clone();
+    let ble = state.ble;
     #[cfg(target_os = "android")]
-    let update_buttons = {
+    let android = {
+        let ssid = RwSignal::new_local(String::new());
+        let password = RwSignal::new_local(String::new());
+        let wifi_file = state.wifi_file.clone();
+        // Fill in the network the phone is on, and the password used for it last time.
+        // Rechecked while Settings is open, so it fills in right after location is allowed.
+        let fill_file = wifi_file.clone();
+        let fill = move || {
+            if !ssid.with_untracked(String::is_empty) {
+                return;
+            }
+            if let Ok(name) = scanner::current_wifi()
+                && !name.is_empty()
+            {
+                if let Some(saved) = saved_wifi(fill_file.as_deref()).remove(&name) {
+                    password.set(saved);
+                }
+                ssid.set(name);
+            }
+        };
+        fill();
+        let fill_timer = set_interval(Duration::from_secs(2), fill);
+        on_cleanup_local(move || drop(fill_timer));
+        let care_state = state.clone();
+        let care_enabled = state.care_enabled;
         let check_state = state.clone();
         let install_state = state.clone();
         view! {
-            column(class="setup") {
-                Button(on:click=move |_| check_updates(check_state.clone(), true)) {"Check for updates"}
-                Button(on:click=move |_| install_update(install_state.clone())) {"Install update"}
+            column(class="card") {
+                text(class="section") {"Set up a CyberCat"}
+                text(class="hint") {"On CyberCat open Options → Set up Wi‑Fi, then tap Set up CyberCat. Your phone sends it this Wi‑Fi and pairs over Bluetooth."}
+                column(class="field") {
+                    text(class="field-label") {"Home Wi‑Fi"}
+                    Input(value=ssid,label="Home Wi‑Fi name",placeholder="Wi‑Fi name")
+                }
+                column(class="field") {
+                    text(class="field-label") {"Password"}
+                    Input(value=password,label="Home Wi‑Fi password",placeholder="Password")
+                }
+                Button(on:click=move |_| {
+                    let name = ssid.get_untracked().trim().to_owned();
+                    let secret = password.get_untracked();
+                    if name.is_empty() {
+                        message.set("Enter your home Wi‑Fi name".to_owned());
+                    } else if let Err(error) = scanner::setup_wifi(&name, &secret) {
+                        message.set(error);
+                    } else {
+                        save_wifi(wifi_file.as_deref(), &name, &secret);
+                    }
+                }) {"Set up CyberCat"}
+            }
+            column(class="card") {
+                row(class="toggle-row") {
+                    text(class="section grow") {"Care alerts"}
+                    text(class="badge",class:badge-on=move ||care_enabled.get()) {{move ||if care_enabled.get() {"On"} else {"Off"}}}
+                }
+                text(class="hint") {{move ||if care_enabled.get() {
+                    "You get one notification when a cat gets sick or needs the vet, even with the app closed. CyberCat is checked about every 15 minutes over Wi‑Fi, or Bluetooth when you are away from Wi‑Fi."
+                } else {
+                    "Turn on to get a notification when a cat gets sick or needs the vet, even with the app closed."
+                }}}
+                Button(variant=ButtonVariant::Secondary,on:click=move |_| {
+                    let enabled = !care_state.care_enabled.get_untracked();
+                    care_state.care_enabled.set(enabled);
+                    if let Some(path) = &care_state.care_file {
+                        let _ = std::fs::write(path, if enabled {"on"} else {"off"});
+                    }
+                    let address = care_state.target.get_untracked();
+                    let id = care_state.device_id.get_untracked().unwrap_or_default();
+                    if let Err(error) = scanner::configure_care(enabled, &address, &id) {
+                        care_state.message.set(error);
+                    }
+                }) {{move ||if care_enabled.get() {"Turn off"} else {"Turn on"}}}
+            }
+            column(class="card") {
+                text(class="section") {"Updates"}
+                row(class="button-row") {
+                    Button(variant=ButtonVariant::Secondary,on:click=move |_| check_updates(check_state.clone(), true)) {"Check"}
+                    Button(variant=ButtonVariant::Secondary,on:click=move |_| install_update(install_state.clone())) {"Install"}
+                }
             }
         }
     };
     #[cfg(not(target_os = "android"))]
-    let update_buttons = ();
+    let android = ();
     view! {
-        ThemeProvider {
-            scroll(class="page") {
-            column(class="screen") {
-                text(class="title") {"CyberCat"}
-                text(class="hint") {"Connect to CyberCat on your home Wi‑Fi."}
-                Input(value=state.address,label="CyberCat local IP",placeholder="192.168.1.50")
-                Button(on:click=move |_|connect(connect_state.clone())) {"Connect"}
-                text(class="message") {{move ||message_state.message.get()}}
-                {wifi_setup}
-                {update_buttons}
-                {care_button}
-                {limits_button}
-                if move ||visible_state.status.with(Option::is_some) {
-                    column(class="status") {
-                        for entry in move ||cats_state.status.with(|value|value.as_ref().map_or_else(Vec::new, |s|s.cats.iter().enumerate().map(|(index,cat)|(cat.id.unwrap_or(index as u32),index)).collect::<Vec<_>>())), key=|entry: &(u32,usize)|entry.0 {
-                            CatCard(status=state.status,portraits=state.portraits,index=entry.1)
-                        }
-                        text(class="hint") {{move || {
-                            let now = tick.get();
-                            updated_state.last_update.get().map_or_else(String::new, |at| {
-                                format!("Last received {}s ago", now.saturating_duration_since(at).as_secs())
-                            })
-                        }}}
+        text(class="title") {"Settings"}
+        if move ||!message.with(String::is_empty) {
+            text(class="message") {{move ||message.get()}}
+        }
+        column(class="card") {
+            text(class="section") {"Connection"}
+            text(class="hint") {{move ||link.get()}}
+            text(class="hint") {{move ||if ble.with(Option::is_some) {"Bluetooth: paired"} else {"Bluetooth: not set up"}}}
+            row(class="button-row") {
+                Input(value=state.address,label="CyberCat address",placeholder="192.168.1.50")
+                Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_|connect(connect_state.clone())) {"Connect"}
+            }
+        }
+        {android}
+    }
+}
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn saved_wifi(path: Option<&std::path::Path>) -> HashMap<String, String> {
+    path.and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default()
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn save_wifi(path: Option<&std::path::Path>, name: &str, password: &str) {
+    let mut saved = saved_wifi(path);
+    saved.insert(name.to_owned(), password.to_owned());
+    if let (Some(path), Ok(json)) = (path, serde_json::to_string(&saved)) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+struct LimitsState {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    access: bool,
+    #[serde(default)]
+    apps: Vec<LimitApp>,
+    error: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+struct LimitApp {
+    package: String,
+    label: String,
+    session: u32,
+    daily: u32,
+    used: u32,
+}
+
+#[derive(Clone, Deserialize)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+struct Launchable {
+    package: String,
+    label: String,
+}
+
+#[cfg(target_os = "android")]
+fn limits_command(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<String, LocalStorage>, command: serde_json::Value) {
+    match scanner::limits(&command.to_string())
+        .and_then(|json| serde_json::from_str::<LimitsState>(&json).map_err(|error| error.to_string()))
+    {
+        Ok(next) => match next.error {
+            Some(error) => message.set(error),
+            None => limits.set(next),
+        },
+        Err(error) => message.set(error),
+    }
+}
+
+#[cfg(target_os = "android")]
+#[component]
+fn Limits() -> impl IntoView {
+    let message = use_local_context::<State>().expect("app state").message;
+    let limits = RwSignal::new_local(LimitsState::default());
+    limits_command(limits, message, serde_json::json!({"op": "get"}));
+    // Picks up Usage Access granted in Android settings and today's minutes.
+    let timer = set_interval(Duration::from_secs(3), move || limits_command(limits, message, serde_json::json!({"op": "get"})));
+    on_cleanup_local(move || drop(timer));
+    let picking = RwSignal::new_local(false);
+    let choices = RwSignal::new_local(Vec::<Launchable>::new());
+    let filter = RwSignal::new_local(String::new());
+    let open_picker = move || {
+        match scanner::limits(r#"{"op":"apps"}"#).and_then(|json| serde_json::from_str::<Vec<Launchable>>(&json).map_err(|error| error.to_string())) {
+            Ok(apps) => {
+                choices.set(apps);
+                filter.set(String::new());
+                picking.set(true);
+            }
+            Err(error) => message.set(error),
+        }
+    };
+    let shown = move || {
+        let filter = filter.get().to_lowercase();
+        let limited = limits.with(|l| l.apps.iter().map(|app| app.package.clone()).collect::<Vec<_>>());
+        choices.with(|apps| {
+            apps.iter()
+                .filter(|app| !limited.contains(&app.package) && app.label.to_lowercase().contains(&filter))
+                .take(30)
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    };
+    let rows = move || limits.with(|l| l.apps.iter().map(|app| (app.package.clone(), app.label.clone(), app.session, app.daily)).collect::<Vec<_>>());
+    view! {
+        text(class="title") {"App limits"}
+        text(class="connection") {"Get a reminder when you spend too long in an app. A paired cat sulks until you stop."}
+        if move ||!message.with(String::is_empty) {
+            text(class="message") {{move ||message.get()}}
+        }
+        column(class="card") {
+            if move ||!limits.with(|l| l.access) {
+                text(class="hint") {"CyberCat needs Usage Access to see which app is open. Nothing leaves your phone."}
+                Button(on:click=move |_| limits_command(limits, message, serde_json::json!({"op": "access"}))) {"Allow usage access"}
+            } else {
+                row(class="toggle-row") {
+                    column(class="grow") {
+                        text(class="section") {{move ||if limits.with(|l| l.enabled) {"Reminders on"} else {"Reminders off"}}}
+                        text(class="hint") {"Checks only while the screen is on."}
                     }
+                    Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_| {
+                        let on = !limits.with_untracked(|l| l.enabled);
+                        limits_command(limits, message, serde_json::json!({"op": "enable", "on": on}));
+                    }) {{move ||if limits.with(|l| l.enabled) {"Pause"} else {"Turn on"}}}
                 }
             }
+        }
+        for row in move ||rows(), key=|row: &(String, String, u32, u32)|row.clone() {
+            LimitRow(limits=limits,message=message,package=row.0,label=row.1,session=row.2,daily=row.3)
+        }
+        if move ||!picking.get() {
+            Button(variant=ButtonVariant::Secondary,on:click=move |_|open_picker()) {"Add an app"}
+        } else {
+            column(class="card") {
+                row(class="toggle-row") {
+                    text(class="section grow") {"Add an app"}
+                    Button(variant=ButtonVariant::Ghost,class="fit",on:click=move |_|picking.set(false)) {"Done"}
+                }
+                Input(value=filter,label="Search apps",placeholder="Search apps")
+                for app in move ||shown(), key=|app: &Launchable|app.package.clone() {
+                    Button(variant=ButtonVariant::Ghost,class="app-choice",on:click={
+                        let package = app.package.clone();
+                        move |_| {
+                            limits_command(limits, message, serde_json::json!({"op": "set", "package": package, "session": 20, "daily": 60}));
+                            picking.set(false);
+                        }
+                    }) {{app.label.clone()}}
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+#[component]
+fn Limits() -> impl IntoView {
+    view! { text(class="hint") {"App limits run on Android."} }
+}
+
+#[cfg(target_os = "android")]
+#[component]
+fn LimitRow(
+    limits: RwSignal<LimitsState, LocalStorage>,
+    message: RwSignal<String, LocalStorage>,
+    package: String,
+    label: String,
+    session: u32,
+    daily: u32,
+) -> impl IntoView {
+    let session_text = RwSignal::new_local(session.to_string());
+    let daily_text = RwSignal::new_local(daily.to_string());
+    let used_package = package.clone();
+    let used = move || limits.with(|l| l.apps.iter().find(|app| app.package == used_package).map_or(0, |app| app.used));
+    let save_package = package.clone();
+    let remove_package = package;
+    view! {
+        column(class="card") {
+            row(class="toggle-row") {
+                text(class="section grow") {{label}}
+                text(class="hint") {{move ||format!("{} min today", used())}}
+            }
+            row(class="button-row") {
+                column(class="field") {
+                    text(class="field-label") {"Per session (min)"}
+                    Input(value=session_text,label="Minutes per session",placeholder="20")
+                }
+                column(class="field") {
+                    text(class="field-label") {"Per day (min)"}
+                    Input(value=daily_text,label="Minutes per day",placeholder="60")
+                }
+            }
+            row(class="button-row") {
+                Button(variant=ButtonVariant::Secondary,on:click=move |_| limits_command(limits, message, serde_json::json!({"op": "remove", "package": remove_package}))) {"Remove"}
+                Button(on:click=move |_| {
+                    let parse = |text: String| text.trim().parse::<u32>().ok().filter(|minutes| (1..=1440).contains(minutes));
+                    match (parse(session_text.get_untracked()), parse(daily_text.get_untracked())) {
+                        (Some(session), Some(daily)) => {
+                            message.set(String::new());
+                            limits_command(limits, message, serde_json::json!({"op": "set", "package": save_package, "session": session, "daily": daily}));
+                        }
+                        _ => message.set("Enter 1–1440 minutes for each limit".into()),
+                    }
+                }) {"Save"}
             }
         }
     }
@@ -585,15 +879,19 @@ fn CatCard(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<H
         let id = cat().and_then(|cat| cat.id).unwrap_or(index as u32);
         portraits.with(|images| images.get(&id).map(|(_, image)| image.url()))
     };
-    let look = move || {
-        let coat = cat().and_then(|cat| cat.coat);
-        cat_looks::CAT_LOOKS
-            .iter()
-            .find(|look| Some(look.name) == coat.as_deref())
-            .unwrap_or(&cat_looks::CAT_LOOKS[0])
+    let alert = move || {
+        cat().and_then(|cat| {
+            if cat.needs_vet {
+                Some(format!("{} needs the vet. On CyberCat, open the Vet clinic and book a Vet visit.", cat.name))
+            } else if cat.sick {
+                Some(format!("{} is sick. On CyberCat, open the Vet clinic and give Medicine.", cat.name))
+            } else {
+                None
+            }
+        })
     };
     view! {
-        column(class="cat") {
+        column(class="card cat") {
             if move ||portrait().is_some() {
                 {zgui::elements::image().class("portrait-pixels").src(Signal::derive_local(move ||portrait())).alt(Some("Cat portrait".to_string())).into_view()}
             } else {
@@ -601,16 +899,56 @@ fn CatCard(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<H
             }
             text(class="name") {{move ||cat().map(|cat|cat.name).unwrap_or_default()}}
             text(class="hint") {{move ||cat().map(|cat|format!("{}{}{}",cat.stage,if cat.sleeping {" · asleep"} else {""},cat.outfit.filter(|outfit|outfit!="none").map(|outfit|format!(" · {outfit}")).unwrap_or_default())).unwrap_or_default()}}
+            if move ||alert().is_some() {
+                text(class="callout") {{move ||alert().unwrap_or_default()}}
+            }
             Meter(status=status,index=index,kind=StatKind::Food)
             Meter(status=status,index=index,kind=StatKind::Play)
             Meter(status=status,index=index,kind=StatKind::Energy)
             Meter(status=status,index=index,kind=StatKind::Health)
             Meter(status=status,index=index,kind=StatKind::Love)
-            if move ||cat().is_some_and(|cat|cat.sick || cat.needs_vet) {
-                text(class="alert") {{move ||if cat().is_some_and(|cat|cat.needs_vet) {"Needs vet care"} else {"Sick"}}}
+        }
+    }
+}
+
+/// A stat icon exactly as the board draws it: its bitmap layers in its colours, scaled up
+/// without smoothing, the same way cat portraits are.
+fn icon_image(layers: &[design::Layer], stat: [u8; 3]) -> ImageBytes {
+    const SCALE: u32 = 8;
+    let side = design::ICON_SIZE;
+    let mut pixels = vec![[0.0f32; 4]; side * side];
+    for layer in layers {
+        let color = match layer.color {
+            "ink" => design::INK,
+            "white" => design::WHITE,
+            _ => stat,
+        };
+        for (pixel, &coverage) in pixels.iter_mut().zip(layer.alpha.iter()) {
+            let alpha = f32::from(coverage) / 15.0;
+            for channel in 0..3 {
+                pixel[channel] = f32::from(color[channel]) * alpha + pixel[channel] * (1.0 - alpha);
+            }
+            pixel[3] = alpha + pixel[3] * (1.0 - alpha);
+        }
+    }
+    let mut image = image::RgbaImage::new(side as u32 * SCALE, side as u32 * SCALE);
+    for (index, pixel) in pixels.iter().enumerate() {
+        let alpha = pixel[3];
+        let rgba = if alpha > 0.0 {
+            image::Rgba([(pixel[0] / alpha) as u8, (pixel[1] / alpha) as u8, (pixel[2] / alpha) as u8, (alpha * 255.0).round() as u8])
+        } else {
+            image::Rgba([0, 0, 0, 0])
+        };
+        let (x, y) = ((index % side) as u32 * SCALE, (index / side) as u32 * SCALE);
+        for dy in 0..SCALE {
+            for dx in 0..SCALE {
+                image.put_pixel(x + dx, y + dy, rgba);
             }
         }
     }
+    let mut png = std::io::Cursor::new(Vec::new());
+    let _ = image::DynamicImage::ImageRgba8(image).write_to(&mut png, image::ImageFormat::Png);
+    ImageBytes::new(png.into_inner())
 }
 
 #[derive(Clone, Copy)]
@@ -628,32 +966,38 @@ fn Meter(
     index: usize,
     kind: StatKind,
 ) -> impl IntoView {
-    let label = match kind {
-        StatKind::Food => "Food",
-        StatKind::Play => "Play",
-        StatKind::Energy => "Energy",
-        StatKind::Health => "Health",
-        StatKind::Love => "Love",
+    let (label, layers, color): (&str, &'static [design::Layer], [u8; 3]) = match kind {
+        StatKind::Food => ("Food", &design::FOOD_ICON, design::FOOD),
+        StatKind::Play => ("Play", &design::PLAY_ICON, design::PLAY),
+        StatKind::Energy => ("Energy", &design::ENERGY_ICON, design::ENERGY),
+        StatKind::Health => ("Health", &design::HEALTH_ICON, design::HEALTH),
+        StatKind::Love => ("Love", &design::LOVE_ICON, design::LOVE),
     };
+    let icon = icon_image(layers, color);
+    let alert_icon = icon_image(layers, design::CRITICAL);
+    let cat = move || status.with(|state| state.as_ref().and_then(|state| state.cats.get(index)).cloned());
     let value = move || {
-        status.with(|state| {
-            state
-                .as_ref()
-                .and_then(|state| state.cats.get(index))
-                .map_or(0, |cat| match kind {
-                    StatKind::Food => cat.food,
-                    StatKind::Play => cat.play,
-                    StatKind::Energy => cat.energy,
-                    StatKind::Health => cat.health,
-                    StatKind::Love => i32::from(cat.love.unwrap_or(0)),
-                })
-                .clamp(0, 100)
+        cat().map_or(0, |cat| match kind {
+            StatKind::Food => cat.food,
+            StatKind::Play => cat.play,
+            StatKind::Energy => cat.energy,
+            StatKind::Health => cat.health,
+            StatKind::Love => i32::from(cat.love.unwrap_or(0)),
         })
+        .clamp(0, 100)
+    };
+    // Same rules as the board: bar colour by level, health icon red when sick or low.
+    let good = move || value() > design::GOOD_ABOVE;
+    let low = move || !good() && value() > design::LOW_ABOVE;
+    let critical = move || value() <= design::LOW_ABOVE;
+    let health_alert = move || {
+        matches!(kind, StatKind::Health) && (cat().is_some_and(|cat| cat.sick) || value() < design::HEALTH_ALERT_BELOW)
     };
     view! {
         row(class="meter") {
+            {zgui::elements::image().class("stat-icon").src(Signal::derive_local(move ||Some(if health_alert() {alert_icon.url()} else {icon.url()}))).alt(Some(label.to_string())).into_view()}
             text(class="meter-label") {{label}}
-            box(class="meter-track") {box(class="meter-fill",style=Signal::derive_local(move ||Some(format!("width: {}%;",value())))) {}}
+            box(class="meter-track") {box(class="meter-fill",class:level-good=good,class:level-low=low,class:level-critical=critical,style=Signal::derive_local(move ||Some(format!("width: {}%;",value())))) {}}
             text(class="meter-value") {{move ||format!("{}%",value())}}
         }
     }
@@ -687,6 +1031,9 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
         .as_ref()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .filter(|token| !token.is_empty());
+    let wifi_file = android_app
+        .internal_data_path()
+        .map(|dir| dir.join("wifi-passwords.json"));
     let ble_file = android_app
         .internal_data_path()
         .map(|dir| dir.join("ble-address"));
@@ -724,7 +1071,7 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
     app()
         .with_title("CyberCat")
         .with_application_id("dev.cybercat.companion")
-        .with_stylesheet(include_str!("style.css"))
+        .with_stylesheet(concat!(include_str!("theme.css"), include_str!("style.css")))
         .with_context(move || {
             provide_local_context(State {
                 address: RwSignal::new_local(address.clone()),
@@ -734,7 +1081,7 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
                 device_id_file: device_id_file.clone(),
                 care_enabled: RwSignal::new_local(care_enabled),
                 care_file: care_file.clone(),
-                message: RwSignal::new_local("Enter CyberCat’s local IP address.".into()),
+                link: RwSignal::new_local("Not connected".into()),
                 update_dir: update_dir.clone(),
                 portraits: RwSignal::new_local(portraits.clone()),
                 portrait_dir: portrait_dir.clone(),
@@ -744,6 +1091,7 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
                 token_file: token_file.clone(),
                 ble: RwSignal::new_local(ble.clone()),
                 ble_file: ble_file.clone(),
+                wifi_file: wifi_file.clone(),
                 ..State::default()
             })
         })
@@ -759,13 +1107,13 @@ pub fn run() -> Result<(), zgui::Error> {
     let state = State {
         address: RwSignal::new_local(String::new()),
         status: RwSignal::new_local(None),
-        message: RwSignal::new_local("Enter CyberCat’s local IP address.".into()),
+        link: RwSignal::new_local("Not connected".into()),
         ..State::default()
     };
     app()
         .with_title("CyberCat")
         .with_size(390.0, 760.0)
-        .with_stylesheet(include_str!("style.css"))
+        .with_stylesheet(concat!(include_str!("theme.css"), include_str!("style.css")))
         .with_context(move || provide_local_context(state.clone()))
         .run(|| view! {Companion()})
 }

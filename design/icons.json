@@ -1,0 +1,25 @@
+{
+  "comment": "Stat icons on a 24-unit grid, drawn after the board's original shapes. Each layer has a colour role (a key in theme.json colors, or 'stat' for the icon's own colour) and shapes: circle [cx,cy,r], ellipse [cx,cy,rx,ry], polygon [[x,y],...], sector [cx,cy,r,start_deg,end_deg] (y down, degrees clockwise from +x), rect [x,y,w,h,radius].",
+  "device_size": 15,
+  "icons": {
+    "food": [
+      {"color": "stat", "shapes": [{"ellipse": [9.4, 12, 8.6, 5.7]}, {"polygon": [[15.4, 12], [23, 6.3], [23, 17.7]]}]},
+      {"color": "white", "shapes": [{"circle": [6.3, 10.6, 1.5]}]}
+    ],
+    "play": [
+      {"color": "ink", "shapes": [{"circle": [12, 12, 11]}]},
+      {"color": "stat", "shapes": [{"circle": [12, 12, 9.2]}]},
+      {"color": "white", "shapes": [{"sector": [12, 12, 9.2, 296.57, 333.43]}, {"sector": [12, 12, 9.2, 116.57, 153.43]}]}
+    ],
+    "energy": [
+      {"color": "stat", "shapes": [{"polygon": [[15.4, 1], [6.3, 13.7], [13.4, 13.7]]}, {"polygon": [[8.6, 23], [17.7, 10.3], [10.6, 10.3]]}]}
+    ],
+    "love": [
+      {"color": "stat", "shapes": [{"circle": [7.6, 9.2, 5.4]}, {"circle": [16.4, 9.2, 5.4]}, {"polygon": [[2.2, 10.9], [21.8, 10.9], [12, 21.6]]}]}
+    ],
+    "health": [
+      {"color": "stat", "shapes": [{"rect": [1, 1, 22, 22, 5]}]},
+      {"color": "white", "shapes": [{"rect": [10, 4.5, 4, 15, 0]}, {"rect": [4.5, 10, 15, 4, 0]}]}
+    ]
+  }
+}

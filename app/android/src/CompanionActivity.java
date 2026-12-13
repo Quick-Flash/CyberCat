@@ -7,8 +7,25 @@ import org.json.JSONObject;
 
 public class CompanionActivity extends ZguiActivity {
     static { System.loadLibrary("cybercat_companion"); }
-    public void openLimits() {
-        runOnUiThread(() -> new LimitsDialog(this).show());
+    public String limits(String command) { return Limits.handle(this, command); }
+
+    // Name of the Wi-Fi the phone is on, or "" (Android needs location permission to tell).
+    // Asks for the permission once; the next call after it is granted returns the name.
+    private boolean askedLocation;
+    public String currentWifi() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            if (!askedLocation) {
+                askedLocation = true;
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 411));
+            }
+            return "";
+        }
+        android.net.wifi.WifiManager wifi = getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
+        @SuppressWarnings("deprecation")
+        String ssid = wifi.getConnectionInfo().getSSID();
+        if (ssid == null || ssid.equals("<unknown ssid>")) return "";
+        if (ssid.length() >= 2 && ssid.startsWith("\"") && ssid.endsWith("\"")) ssid = ssid.substring(1, ssid.length() - 1);
+        return ssid.equals("CyberCat Setup") ? "" : ssid;
     }
 
     // Shared with the usage monitor (limit reports) and the care job (Bluetooth fallback).
