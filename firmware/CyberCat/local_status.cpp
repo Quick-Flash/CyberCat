@@ -13,7 +13,6 @@ namespace {
 WebServer server(80);
 bool started = false;
 const Pet* currentPet = nullptr;
-char boardId[13];
 uint32_t overUntil = 0;
 constexpr uint32_t OVER_HOLD_MS = 120000;  // the phone refreshes every 15 s while over
 
@@ -28,40 +27,12 @@ void limit() {
 }
 
 void status(const Pet& pet) {
-  char payload[2400];
-  int length = snprintf(payload, sizeof(payload), "{\"schema\":1,\"deviceId\":\"%s\",\"timestamp\":%lu,\"selected\":%u,\"agitated\":%s,\"cats\":[",
-                        boardId, static_cast<unsigned long>(time(nullptr)), unsigned(pet.selected()), phoneOverLimit() ? "true" : "false");
-  constexpr const char* stages[] = {"kitten", "young", "adult"};
-  constexpr const char* coats[] = {"ginger", "lilac", "gray", "cream", "tuxedo", "calico", "seal-point", "black", "snow", "chocolate", "silver", "blue"};
-  constexpr const char* bodies[] = {"classic", "slim", "stocky", "fluffy"};
-  constexpr const char* ears[] = {"pointed", "tall", "round", "folded"};
-  constexpr const char* bellies[] = {"natural", "solid", "bib", "spotted", "round"};
-  constexpr const char* outfits[] = {"none", "bandana", "bow", "scarf", "bell", "vest", "cap"};
-  for (uint8_t cat = 0; cat < pet.count(); ++cat) {
-    const auto& stats = pet.stats(cat);
-    const int written = snprintf(payload + length, sizeof(payload) - length,
-        "%s{\"id\":%lu,\"name\":\"%s\",\"stage\":\"%s\",\"coat\":\"%s\",\"body\":\"%s\",\"ears\":\"%s\",\"belly\":\"%s\",\"outfit\":\"%s\",\"food\":%d,\"play\":%d,\"energy\":%d,\"health\":%d,"
-        "\"love\":%u,\"sleeping\":%s,\"sick\":%s,\"needsVet\":%s}",
-        cat ? "," : "", static_cast<unsigned long>(pet.catId(cat)), pet.name(cat), stages[static_cast<int>(pet.stage(cat))],
-        coats[static_cast<int>(pet.coat(cat))], bodies[static_cast<int>(pet.features(cat).body)],
-        ears[static_cast<int>(pet.features(cat).ears)], bellies[static_cast<int>(pet.features(cat).belly)],
-        outfits[static_cast<int>(pet.outfit(cat))], stats.food / 10,
-        stats.fun / 10, stats.energy / 10, stats.health / 10, unsigned(pet.affection(cat)),
-        pet.sleeping(cat) ? "true" : "false", pet.sick(cat) ? "true" : "false",
-        pet.needsVet(cat) ? "true" : "false");
-    if (written < 0 || size_t(written) >= sizeof(payload) - length) {
-      server.send(500, "application/json", "{\"error\":\"status too large\"}");
-      return;
-    }
-    length += written;
-  }
-  if (length + 2 >= sizeof(payload)) {
+  static char payload[STATUS_CAPACITY];
+  const int length = buildStatus(pet, payload, sizeof(payload));
+  if (length < 0) {
     server.send(500, "application/json", "{\"error\":\"status too large\"}");
     return;
   }
-  payload[length++] = ']';
-  payload[length++] = '}';
-  payload[length] = '\0';
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", payload);
 }
@@ -100,8 +71,7 @@ void portrait(const Pet& pet) {
 
 void beginLocalStatus(const Pet& pet) {
   if (WiFi.status() != WL_CONNECTED) return;
-  snprintf(boardId, sizeof(boardId), "%012llx", static_cast<unsigned long long>(ESP.getEfuseMac()));
-  const String hostname = String("cybercat-") + boardId;
+  const String hostname = String("cybercat-") + boardId();
   if (MDNS.begin(hostname)) MDNS.addService("http", "tcp", 80);
   currentPet = &pet;
   server.on("/status", HTTP_GET, [] { status(*currentPet); });
@@ -110,6 +80,46 @@ void beginLocalStatus(const Pet& pet) {
   server.begin();
   started = true;
   Serial.printf("[local-status] http://%s/status\n", WiFi.localIP().toString().c_str());
+}
+
+const char* boardId() {
+  static char id[13] = "";
+  if (!id[0]) snprintf(id, sizeof(id), "%012llx", static_cast<unsigned long long>(ESP.getEfuseMac()));
+  return id;
+}
+
+int buildStatus(const Pet& pet, char* payload, size_t capacity) {
+  const String ip = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String();
+  int length = snprintf(payload, capacity, "{\"schema\":1,\"deviceId\":\"%s\",\"ip\":\"%s\",\"timestamp\":%lu,\"selected\":%u,\"agitated\":%s,\"cats\":[",
+                        boardId(), ip.c_str(), static_cast<unsigned long>(time(nullptr)), unsigned(pet.selected()),
+                        phoneOverLimit() ? "true" : "false");
+  if (length < 0 || size_t(length) >= capacity) return -1;
+  constexpr const char* stages[] = {"kitten", "young", "adult"};
+  constexpr const char* coats[] = {"ginger", "lilac", "gray", "cream", "tuxedo", "calico", "seal-point", "black", "snow", "chocolate", "silver", "blue"};
+  constexpr const char* bodies[] = {"classic", "slim", "stocky", "fluffy"};
+  constexpr const char* ears[] = {"pointed", "tall", "round", "folded"};
+  constexpr const char* bellies[] = {"natural", "solid", "bib", "spotted", "round"};
+  constexpr const char* outfits[] = {"none", "bandana", "bow", "scarf", "bell", "vest", "cap"};
+  for (uint8_t cat = 0; cat < pet.count(); ++cat) {
+    const auto& stats = pet.stats(cat);
+    const int written = snprintf(payload + length, capacity - length,
+        "%s{\"id\":%lu,\"name\":\"%s\",\"stage\":\"%s\",\"coat\":\"%s\",\"body\":\"%s\",\"ears\":\"%s\",\"belly\":\"%s\",\"outfit\":\"%s\",\"food\":%d,\"play\":%d,\"energy\":%d,\"health\":%d,"
+        "\"love\":%u,\"sleeping\":%s,\"sick\":%s,\"needsVet\":%s}",
+        cat ? "," : "", static_cast<unsigned long>(pet.catId(cat)), pet.name(cat), stages[static_cast<int>(pet.stage(cat))],
+        coats[static_cast<int>(pet.coat(cat))], bodies[static_cast<int>(pet.features(cat).body)],
+        ears[static_cast<int>(pet.features(cat).ears)], bellies[static_cast<int>(pet.features(cat).belly)],
+        outfits[static_cast<int>(pet.outfit(cat))], stats.food / 10,
+        stats.fun / 10, stats.energy / 10, stats.health / 10, unsigned(pet.affection(cat)),
+        pet.sleeping(cat) ? "true" : "false", pet.sick(cat) ? "true" : "false",
+        pet.needsVet(cat) ? "true" : "false");
+    if (written < 0 || size_t(written) >= capacity - length) return -1;
+    length += written;
+  }
+  if (size_t(length) + 2 >= capacity) return -1;
+  payload[length++] = ']';
+  payload[length++] = '}';
+  payload[length] = '\0';
+  return length;
 }
 
 const char* pairingToken() {

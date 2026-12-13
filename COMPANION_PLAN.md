@@ -6,12 +6,12 @@ DigiCat Companion will show the household, warn when a cat needs care, and optio
 
 ## 1. Make the local connection dependable
 
-- Keep QR setup and manual IP entry. Give the board a stable device ID and advertise it on local Wi-Fi with mDNS. Remember the ID and last address after pairing. If the address stops responding, rediscover the same board. Verify that replies belong to the paired board before displaying them or issuing care alerts.
+- Set up from the app: it joins the board's setup hotspot, reads `/pair` (device ID and token), sends the home Wi-Fi, then finds the board over Bluetooth and reads its IP. Manual IP entry stays as a fallback. The QR code and camera are gone. Give the board a stable device ID and advertise it on local Wi-Fi with mDNS. Remember the ID and last address after pairing. If the address stops responding, rediscover the same board. Verify that replies belong to the paired board before displaying them or issuing care alerts.
 - Keep the five-second refresh while My Cats is visible. Stop the foreground polling loop when the screen closes. Keep the last snapshot and label its age when the board is unreachable.
 - Extend the status payload with stable cat IDs and appearance values. Keep current fields readable by older builds. The app displays stats even if appearance fields are missing.
 - Check on Hosyond and Pixel that two cats update independently, app restart restores pairing, and reconnect works after changing the board's address.
 - Add a payload version to `/status`. When the board's firmware is older than the app expects, the app says so instead of hiding missing fields.
-- `/status` stays read-only and unauthenticated on local Wi-Fi. Anyone on the network can read cat stats. The only write, `POST /limit`, needs the pairing token the board shows in its QR code (`cybercat:<ip>#<token>`), kept in NVS.
+- `/status` stays read-only and unauthenticated on local Wi-Fi. Anyone on the network can read cat stats. The only write, `POST /limit`, needs the pairing token, kept in NVS and given out only on the setup hotspot's `/pair`.
 
 **Done:** polling pauses in the background (`CompanionActivity.isForeground()` over JNI) and resumes on return. The app reads `schema` from `/status` and warns when the board's firmware is older.
 
@@ -77,12 +77,17 @@ Follow Roamlog (`~/dev/traveler`): its `.github/workflows/ci.yml` android job, `
 Wi-Fi stays the main link because it usually reaches farther. Bluetooth Low Energy (BLE) covers travel and places with no shared Wi-Fi network, such as a hotel, a car, or outdoors.
 
 - The board advertises over BLE whenever it runs, including when Wi-Fi is set up. One read-only GATT service carries the same status JSON as `GET /status`, including device ID and payload version. Notify on change so the phone does not poll.
+- The status JSON is up to ~2.2 KB, over the 512-byte attribute limit: the app writes a byte offset to a cursor characteristic and reads 480-byte chunks; offset 0 freezes a snapshot. A notify characteristic carries the pet revision.
 - Use NimBLE, not Bluedroid. Firmware already uses 85% of the 1.25 MB app partition, and Bluedroid is too large. Measure flash and RAM with Wi-Fi and BLE both enabled before building the rest. If it does not fit, switch to a partition scheme with a larger app slot.
-- Pairing records both transports. The QR code and the BLE advertisement carry the device ID. The app stores the board's BLE address next to its Wi-Fi address.
+- Pairing records both transports. The board advertises as `CyberCat-<last four of device ID>`. The app finds it by device ID during setup, or on its first Wi-Fi connection, and stores the BLE address next to the Wi-Fi address.
 - The app tries Wi-Fi first and falls back to BLE when the board is unreachable or the phone is off Wi-Fi. My Cats shows which link is in use. Snapshot age and stale rules match Wi-Fi.
 - Care alerts use the same job. Off Wi-Fi, it makes one short BLE connection to the paired address, with no scan, then disconnects. The same unreachable and stale rules apply.
 - Android needs `BLUETOOTH_CONNECT` and `BLUETOOTH_SCAN` (scan marked `neverForLocation`) on Android 12 and later. Ask only when the user enables Bluetooth mode.
 - Status stays read-only over BLE, like Wi-Fi. Anyone nearby can read cat stats. No writes until there is a pairing secret.
+**Done:** NimBLE 1.4.3 on the `min_spiffs` partition (69% of 1.9 MB; NVS kept, so saved cats survive). Verified: PC read the paged status over BLE; the Pixel found the board over Wi-Fi, then with phone Wi-Fi off showed "Connected over Bluetooth" with live stats. Care job reads over BLE when off Wi-Fi and no longer requires a network.
+
+**Remaining:** run a full app-driven setup (hotspot, `/pair`, BLE find), BLE range, care alerts off Wi-Fi with the phone locked.
+
 - Test on Hosyond and Pixel: phone off Wi-Fi, board with no Wi-Fi configured, switching between Wi-Fi and BLE while the app is open, and care alerts with the phone locked and off Wi-Fi. Measure BLE range indoors.
 
 ## 7. Rename to CyberCat and release 1.0.0

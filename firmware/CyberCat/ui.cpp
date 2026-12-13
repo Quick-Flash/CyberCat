@@ -819,15 +819,6 @@ void Ui::drawOptions(const char* message) {
                       RESET_ROW_Y, BACK_ROW_Y};
   _lcd.setFont(&fonts::FreeSansBold9pt7b);
   for (int i = _pet.testMode() ? 4 : 0; i < int(sizeof(rows) / sizeof(rows[0])); ++i) {
-#ifdef CYBERCAT_LOCAL_STATUS
-    if (rows[i] == WIFI_ROW_Y) {
-      _lcd.fillRoundRect(14, rows[i], 103, SETTINGS_ROW_H, 8, HEADER_BG);
-      _lcd.fillRoundRect(123, rows[i], 103, SETTINGS_ROW_H, 8, HEADER_BG);
-      _lcd.drawString("Wi-Fi setup", 65, rows[i] + SETTINGS_ROW_H / 2);
-      _lcd.drawString("Phone QR", 174, rows[i] + SETTINGS_ROW_H / 2);
-      continue;
-    }
-#endif
     _lcd.fillRoundRect(14, rows[i], W - 28, SETTINGS_ROW_H, 8, rows[i] == RESET_ROW_Y ? rgb(151, 61, 77) : HEADER_BG);
     _lcd.drawString(labels[i], W / 2, rows[i] + SETTINGS_ROW_H / 2);
   }
@@ -3928,13 +3919,9 @@ void Ui::drawBugHunt(uint32_t now) {
 // --------------------------------------------------------------------------
 
 Ui::Hit Ui::hitTest(int x, int y) const {
-  if (_mode == Mode::Phone) return y >= BACK_ROW_Y ? Hit::No : Hit::None;
   if (_mode == Mode::Options) {
     if (x < 14 || x >= W - 14) return Hit::None;
     if (_pet.testMode() && y < CARE_ROW_Y) return Hit::None;
-#ifdef CYBERCAT_LOCAL_STATUS
-    if (x >= 123 && y >= WIFI_ROW_Y && y < WIFI_ROW_Y + SETTINGS_ROW_H) return Hit::Phone;
-#endif
     if (y >= WIFI_ROW_Y && y < WIFI_ROW_Y + SETTINGS_ROW_H) return Hit::WiFi;
     if (y >= CALIBRATE_ROW_Y && y < CALIBRATE_ROW_Y + SETTINGS_ROW_H) return Hit::Calibrate;
     if (y >= BACKLIGHT_ROW_Y && y < BACKLIGHT_ROW_Y + SETTINGS_ROW_H) return Hit::Backlight;
@@ -4871,39 +4858,10 @@ void Ui::onPress(Hit hit) {
       _mode = Mode::Options;
       drawOptions();
       break;
-#ifdef CYBERCAT_LOCAL_STATUS
-    case Hit::Phone: {
-      _mode = Mode::Phone;
-      _lcd.fillScreen(pal::white);
-      _lcd.setFont(&fonts::FreeSansBold9pt7b);
-      _lcd.setTextDatum(textdatum_t::middle_center);
-      _lcd.setTextColor(pal::ink);
-      if (WiFi.status() == WL_CONNECTED) {
-        const String ip = WiFi.localIP().toString();
-        _lcd.drawString("Scan in CyberCat app", W / 2, 24);
-        _lcd.qrcode(String("cybercat:") + ip + "#" + pairingToken(), 30, 44, 180, 2);
-        _lcd.setTextColor(pal::ink, pal::white);
-        _lcd.drawString(ip, W / 2, 244);
-      } else {
-        _lcd.drawString("Connect to Wi-Fi first", W / 2, 145);
-      }
-      _lcd.fillRoundRect(14, BACK_ROW_Y, W - 28, 44, 8, HEADER_BG);
-      _lcd.setTextColor(pal::white);
-      _lcd.drawString("Back", W / 2, BACK_ROW_Y + 22);
-      break;
-    }
-#endif
     case Hit::WiFi:
       _configureWiFi();
       _lcd.setBrightness(_brightness);
       _lastTouch = millis();
-#ifdef CYBERCAT_LOCAL_STATUS
-      // Show the pairing code right away so the app can find the board.
-      if (WiFi.status() == WL_CONNECTED) {
-        onPress(Hit::Phone);
-        break;
-      }
-#endif
       drawOptions();
       break;
     case Hit::Calibrate:

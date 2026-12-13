@@ -22,6 +22,9 @@ struct Status {
     schema: Option<u32>,
     #[serde(rename = "deviceId")]
     device_id: Option<String>,
+    /// Board's address on the home Wi-Fi; Bluetooth replies carry it so the app can switch back.
+    #[serde(default)]
+    ip: Option<String>,
     cats: Vec<Cat>,
 }
 
@@ -68,6 +71,9 @@ struct State {
     /// Pairing secret from the board's QR; lets the board react to app limits.
     token: RwSignal<Option<String>, LocalStorage>,
     token_file: Option<PathBuf>,
+    /// Board's Bluetooth address, found during setup.
+    ble: RwSignal<Option<String>, LocalStorage>,
+    ble_file: Option<PathBuf>,
 }
 
 fn fetch(address: String) -> Result<Status, String> {
@@ -179,18 +185,28 @@ fn refresh(state: State) {
     }
     let requested = address.clone();
     let expected_id = state.device_id.get_untracked();
+    #[cfg_attr(not(target_os = "android"), allow(unused_variables))]
+    let ble = state.ble.get_untracked();
     zgui::reactive::spawn_detached(async move {
         let response = blocking(move || {
-            let first = fetch(requested.clone());
-            let (status, resolved) = match first {
-                Ok(status) => (status, requested),
-                Err(error) => {
-                    let Some(id) = expected_id.as_deref() else {
-                        return Err(error);
-                    };
-                    let host = format!("cybercat-{id}.local");
-                    (fetch(host.clone())?, host)
+            // Wi-Fi first, then the board's mDNS name, then Bluetooth.
+            let wifi = fetch(requested.clone()).map(|status| (status, requested.clone())).or_else(|error| {
+                let Some(id) = expected_id.as_deref() else {
+                    return Err(error);
+                };
+                let host = format!("cybercat-{id}.local");
+                fetch(host.clone()).map(|status| (status, host))
+            });
+            let (status, resolved, via_ble) = match wifi {
+                Ok((status, resolved)) => (status, resolved, false),
+                #[cfg(target_os = "android")]
+                Err(_) if ble.is_some() => {
+                    let json = scanner::ble_read(ble.as_deref().unwrap_or_default())?;
+                    let status: Status = serde_json::from_str(&json).map_err(|error| error.to_string())?;
+                    let resolved = status.ip.clone().filter(|ip| !ip.is_empty()).unwrap_or(requested);
+                    (status, resolved, true)
                 }
+                Err(error) => return Err(error),
             };
             if expected_id
                 .as_ref()
@@ -198,7 +214,7 @@ fn refresh(state: State) {
             {
                 return Err("Paired CyberCat identity changed".to_owned());
             }
-            Ok((status, resolved))
+            Ok((status, resolved, via_ble))
         })
         .await;
         state.busy.set(false);
@@ -207,8 +223,9 @@ fn refresh(state: State) {
             return;
         }
         match response {
-            Ok((status, resolved)) => {
-                for (index, cat) in status.cats.iter().enumerate() {
+            Ok((status, resolved, via_ble)) => {
+                // Portraits come over Wi-Fi only; Bluetooth shows the saved ones.
+                for (index, cat) in status.cats.iter().enumerate().filter(|_| !via_ble) {
                     let id = cat.id.unwrap_or(index as u32);
                     let key = format!("{resolved}/{index}/{}/{:?}/{:?}/{:?}/{:?}/{:?}/{}",
                         cat.stage, cat.coat, cat.body, cat.ears, cat.belly, cat.outfit, cat.sleeping);
@@ -242,9 +259,15 @@ fn refresh(state: State) {
                         let _ = scanner::configure_care(true, &resolved, id);
                     }
                     #[cfg(target_os = "android")]
-                    if let Some(token) = state.token.get_untracked() {
-                        let _ = scanner::save_board(&resolved, &token);
+                    if !via_ble && state.ble.get_untracked().is_none() {
+                        learn_ble(state.clone(), id.clone());
                     }
+                    #[cfg(target_os = "android")]
+                    let _ = scanner::save_board(
+                        &resolved,
+                        &state.token.get_untracked().unwrap_or_default(),
+                        &state.ble.get_untracked().unwrap_or_default(),
+                    );
                 }
                 state.target.set(resolved.clone());
                 state.address.set(resolved.clone());
@@ -257,6 +280,8 @@ fn refresh(state: State) {
                 state.last_update.set(Some(Instant::now()));
                 if old_firmware {
                     state.message.set("CyberCat firmware is older than this app. Update the board to see every stat.".into());
+                } else if via_ble {
+                    state.message.set("Connected over Bluetooth".into());
                 } else {
                     state.message.set("Connected on local Wi‑Fi".into());
                 }
@@ -273,6 +298,88 @@ fn refresh(state: State) {
                 state.message.set(format!("Can’t reach CyberCat: {error}"));
             }
         }
+    });
+}
+
+/// Connected over Wi-Fi but no Bluetooth address yet: ask for the permission once, then find
+/// the board by device ID. One search per launch, so a board without Bluetooth costs one scan.
+#[cfg(target_os = "android")]
+fn learn_ble(state: State, device_id: String) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    static SEARCHED: AtomicBool = AtomicBool::new(false);
+    if !scanner::ble_allowed().unwrap_or(false) {
+        if !ASKED.swap(true, Ordering::SeqCst) {
+            let _ = scanner::request_ble();
+        }
+        return;
+    }
+    if SEARCHED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    zgui::reactive::spawn_detached(async move {
+        if let Ok(ble) = blocking(move || scanner::ble_find(&device_id)).await {
+            if let Some(path) = &state.ble_file {
+                let _ = std::fs::write(path, &ble);
+            }
+            state.ble.set(Some(ble));
+        }
+    });
+}
+
+/// After Wi-Fi setup: keep the pairing details, find the board over Bluetooth, and wait
+/// for it to report its home Wi-Fi address.
+#[cfg(target_os = "android")]
+fn finish_pairing(state: State, device_id: String, token: String) {
+    state.token.set(Some(token.clone()));
+    if let Some(path) = &state.token_file {
+        let _ = std::fs::write(path, &token);
+    }
+    state.message.set("Wi‑Fi sent. Finding CyberCat over Bluetooth…".into());
+    zgui::reactive::spawn_detached(async move {
+        let id = device_id.clone();
+        let found = blocking(move || -> Result<(String, Option<String>), String> {
+            let deadline = Instant::now() + Duration::from_secs(90);
+            let mut last = "CyberCat not found over Bluetooth".to_owned();
+            while Instant::now() < deadline {
+                match scanner::ble_find(&id) {
+                    Ok(ble) => {
+                        while Instant::now() < deadline {
+                            if let Ok(json) = scanner::ble_read(&ble)
+                                && let Ok(status) = serde_json::from_str::<Status>(&json)
+                                && let Some(ip) = status.ip.filter(|ip| !ip.is_empty())
+                            {
+                                return Ok((ble, Some(ip)));
+                            }
+                            std::thread::sleep(Duration::from_secs(3));
+                        }
+                        return Ok((ble, None));
+                    }
+                    Err(error) => {
+                        last = error;
+                        std::thread::sleep(Duration::from_secs(2));
+                    }
+                }
+            }
+            Err(last)
+        })
+        .await;
+        let mdns = format!("cybercat-{device_id}.local");
+        let address = match found {
+            Ok((ble, ip)) => {
+                if let Some(path) = &state.ble_file {
+                    let _ = std::fs::write(path, &ble);
+                }
+                state.ble.set(Some(ble));
+                ip.unwrap_or(mdns)
+            }
+            Err(error) => {
+                state.message.set(format!("Bluetooth: {error}. Trying Wi‑Fi…"));
+                mdns
+            }
+        };
+        state.address.set(address);
+        connect(state);
     });
 }
 
@@ -352,35 +459,18 @@ fn Companion() -> impl IntoView {
     });
     on_cleanup_local(move || drop(timer));
     #[cfg(target_os = "android")]
-    let scan_button = {
-        let scan_state = state.clone();
-        let scan_timer = set_interval(Duration::from_millis(250), move || {
-            if let Ok(Some(result)) = scanner::call(false) {
-                if let Some(code) = result.strip_prefix("cybercat:") {
-                    let (ip, token) = code.split_once('#').unwrap_or((code, ""));
-                    if !token.is_empty() {
-                        scan_state.token.set(Some(token.to_owned()));
-                        if let Some(path) = &scan_state.token_file {
-                            let _ = std::fs::write(path, token);
-                        }
-                    }
-                    scan_state.address.set(ip.to_owned());
-                    connect(scan_state.clone());
-                } else {
-                    scan_state.message.set(result);
+    {
+        let report_state = state.clone();
+        let report_timer = set_interval(Duration::from_millis(250), move || {
+            if let Ok(Some(report)) = scanner::take_report() {
+                match report.strip_prefix("paired:").and_then(|pair| pair.split_once('#')) {
+                    Some((id, token)) => finish_pairing(report_state.clone(), id.to_owned(), token.to_owned()),
+                    None => report_state.message.set(report),
                 }
             }
         });
-        on_cleanup_local(move || drop(scan_timer));
-        let message = state.message;
-        view! { Button(on:click=move |_| {
-            if let Err(error) = scanner::call(true) {
-                message.set(error);
-            }
-        }) {"Scan CyberCat"} }
-    };
-    #[cfg(not(target_os = "android"))]
-    let scan_button = ();
+        on_cleanup_local(move || drop(report_timer));
+    }
     let connect_state = state.clone();
     let message_state = state.clone();
     let visible_state = state.clone();
@@ -412,7 +502,7 @@ fn Companion() -> impl IntoView {
             column(class="setup") {
                 Button(on:click=move |_| { let _ = scanner::open_limits(); }) {"App limits"}
                 if move ||token.with(Option::is_none) {
-                    text(class="hint") {"Scan the code on CyberCat so your cat reacts when you go over an app limit."}
+                    text(class="hint") {"Set up CyberCat Wi‑Fi from this app so your cat reacts when you go over an app limit."}
                 }
             }
         }
@@ -461,7 +551,6 @@ fn Companion() -> impl IntoView {
             column(class="screen") {
                 text(class="title") {"CyberCat"}
                 text(class="hint") {"Connect to CyberCat on your home Wi‑Fi."}
-                {scan_button}
                 Input(value=state.address,label="CyberCat local IP",placeholder="192.168.1.50")
                 Button(on:click=move |_|connect(connect_state.clone())) {"Connect"}
                 text(class="message") {{move ||message_state.message.get()}}
@@ -598,6 +687,13 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
         .as_ref()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .filter(|token| !token.is_empty());
+    let ble_file = android_app
+        .internal_data_path()
+        .map(|dir| dir.join("ble-address"));
+    let ble = ble_file
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .filter(|ble| !ble.is_empty());
     let care_file = android_app
         .internal_data_path()
         .map(|dir| dir.join("care-enabled"));
@@ -646,6 +742,8 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
                 status_file: status_file.clone(),
                 token: RwSignal::new_local(token.clone()),
                 token_file: token_file.clone(),
+                ble: RwSignal::new_local(ble.clone()),
+                ble_file: ble_file.clone(),
                 ..State::default()
             })
         })

@@ -15,9 +15,9 @@ class Ui {
   void logIdleStatus() const;
 
  private:
-  enum class Mode : uint8_t { Play, BugHunt, Options, Shop, Name, Rooms, Items, Stats, ConfirmReset, Invite, Games, FishCatch, Maze, ToyPuzzle, YarnRally, TreatTeam, Care, Paint, PlaceDecor, Profile, Clinic, InviteGuest, Shelter, Rehome, ConfirmRehome, Backlight, Test, Phone };
+  enum class Mode : uint8_t { Play, BugHunt, Options, Shop, Name, Rooms, Items, Stats, ConfirmReset, Invite, Games, FishCatch, Maze, ToyPuzzle, YarnRally, TreatTeam, Care, Paint, PlaceDecor, Profile, Clinic, InviteGuest, Shelter, Rehome, ConfirmRehome, Backlight, Test };
   enum class Hit : int8_t { None = -1, Feed, PlayBtn, Sleep, Cat, OtherCat, Header, Yes, No,
-                            Options, WiFi, Calibrate, Reset, Shop, Rooms, Items, Perch, Back, Stats, Post, Care, Light, Shade, Backlight, ClockFormat, Test, Phone };
+                            Options, WiFi, Calibrate, Reset, Shop, Rooms, Items, Perch, Back, Stats, Post, Care, Light, Shade, Backlight, ClockFormat, Test };
   enum class LaserMood : uint8_t { Watch, Stalk, Ignore, Annoyed };
   enum class Tool : uint8_t { Hands, Brush, Laser, Feather, Ball };
   enum class Wish : uint8_t { None, Brush, Play, Perch, Nap, Pet, Visit, Bright, Dark };

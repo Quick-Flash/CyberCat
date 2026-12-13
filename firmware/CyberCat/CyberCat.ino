@@ -24,6 +24,7 @@
 #endif
 #ifdef CYBERCAT_LOCAL_STATUS
 #include "local_status.h"
+#include "ble_status.h"
 #endif
 
 LGFX lcd;
@@ -98,6 +99,17 @@ static void setupWiFi(bool configure) {
   portal.setConfigPortalBlocking(false);
   portal.setSaveConnectTimeout(5);
   portal.setConnectTimeout(20);
+#ifdef CYBERCAT_LOCAL_STATUS
+  // The app reads this while on the setup hotspot: being there is the pairing step.
+  portal.setWebServerCallback([&portal] {
+    portal.server->on("/pair", HTTP_GET, [&portal] {
+      char body[80];
+      snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"token\":\"%s\"}", boardId(), pairingToken());
+      portal.server->sendHeader("Cache-Control", "no-store");
+      portal.server->send(200, "application/json", body);
+    });
+  });
+#endif
   portal.startConfigPortal(SETUP_WIFI_SSID, SETUP_WIFI_PASSWORD);
   bool released = false;
   const uint32_t started = millis();
@@ -238,6 +250,7 @@ void setup() {
   ui.begin();
 #ifdef CYBERCAT_LOCAL_STATUS
   beginLocalStatus(pet);
+  beginBleStatus(pet);
 #endif
 }
 
@@ -247,6 +260,7 @@ void loop() {
   pet.update();
 #ifdef CYBERCAT_LOCAL_STATUS
   updateLocalStatus(pet);
+  updateBleStatus(pet);
 #endif
 #ifdef CYBERCAT_MQTT_STATUS
   updateMqttStatus(pet);

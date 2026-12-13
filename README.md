@@ -37,13 +37,17 @@ and watch it grow from kitten to adult cat. It remembers everything across power
 ## 🔧 Build it yourself
 
 1. Arduino IDE 2.x with **esp32 by Espressif** (built and tested with 2.0.14)
-2. Library Manager: install **LovyanGFX**. TFT_eSPI and XPT2046_Touchscreen are no longer needed.
+2. Library Manager: install **LovyanGFX**, **WiFiManager**, and **NimBLE-Arduino** (1.4.x).
 3. Open `firmware/CyberCat/CyberCat.ino`, check the board in `config.h`
-4. Board: **ESP32 Dev Module**, then Upload
+4. Board: **ESP32 Dev Module**, Partition Scheme: **Minimal SPIFFS (1.9MB APP with OTA)**, then Upload. Wi-Fi plus Bluetooth does not fit the default partition.
 
-Command line:
+Command line, all three boards with pinned versions (companion app support on):
 ```bash
-arduino-cli compile --fqbn esp32:esp32:esp32 firmware/CyberCat
+firmware/build.sh build/firmware
+```
+Single build:
+```bash
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs firmware/CyberCat
 ```
 For the 2.8" board, add `--build-property "compiler.cpp.extra_flags=-DCYBERCAT_BOARD=2"`.
 

@@ -39,7 +39,6 @@ public class CareJob extends JobService {
         if (enabled && !address.isEmpty() && !deviceId.isEmpty()) {
             JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(context, CareJob.class))
                     .setPeriodic(15 * 60 * 1000L)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setPersisted(true).build();
             scheduler.schedule(job);
         }
@@ -59,26 +58,36 @@ public class CareJob extends JobService {
         if (!prefs.getBoolean("enabled", false)) return;
         ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         NetworkCapabilities network = manager.getNetworkCapabilities(manager.getActiveNetwork());
-        if (network == null || !network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return;
+        boolean onWifi = network != null && network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
         String address = prefs.getString("address", "");
         String deviceId = prefs.getString("deviceId", "");
-        if (address.isEmpty() || deviceId.isEmpty()) return;
+        String ble = getSharedPreferences(UsageMonitor.BOARD, MODE_PRIVATE).getString("ble", "");
+        if (deviceId.isEmpty()) return;
         HttpURLConnection connection = null;
         try {
-            String host = address.startsWith("http://") ? address : "http://" + address;
-            connection = (HttpURLConnection) new URL(host + "/status").openConnection();
-            connection.setConnectTimeout(4000);
-            connection.setReadTimeout(4000);
-            ByteArrayOutputStream data = new ByteArrayOutputStream();
-            byte[] block = new byte[1024];
-            try (java.io.InputStream input = connection.getInputStream()) {
-                int count;
-                while ((count = input.read(block)) != -1) {
-                    data.write(block, 0, count);
-                    if (data.size() > 4096) return;
+            String json;
+            if (onWifi && !address.isEmpty()) {
+                String host = address.startsWith("http://") ? address : "http://" + address;
+                connection = (HttpURLConnection) new URL(host + "/status").openConnection();
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout(4000);
+                ByteArrayOutputStream data = new ByteArrayOutputStream();
+                byte[] block = new byte[1024];
+                try (java.io.InputStream input = connection.getInputStream()) {
+                    int count;
+                    while ((count = input.read(block)) != -1) {
+                        data.write(block, 0, count);
+                        if (data.size() > 4096) return;
+                    }
                 }
+                json = data.toString("UTF-8");
+            } else if (!ble.isEmpty()) {
+                // Off Wi-Fi: one short Bluetooth connection to the known address, no scan.
+                json = Ble.read(this, ble, 12000);
+            } else {
+                return;
             }
-            JSONObject status = new JSONObject(data.toString("UTF-8"));
+            JSONObject status = new JSONObject(json);
             if (!deviceId.equals(status.optString("deviceId"))) return;
             Set<String> active = new HashSet<>();
             JSONArray cats = status.getJSONArray("cats");
