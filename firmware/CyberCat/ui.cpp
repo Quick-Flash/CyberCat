@@ -5,6 +5,10 @@
 #include <time.h>
 #ifdef CYBERCAT_LOCAL_STATUS
 #include <WiFi.h>
+#include "local_status.h"
+static bool phoneAgitated() { return phoneOverLimit(); }
+#else
+static bool phoneAgitated() { return false; }
 #endif
 
 namespace {
@@ -587,6 +591,16 @@ void Ui::update() {
       if (!_idleClockAt) drawStats(false);
     }
     trackFeedback(now);
+    // Love drains slowly while the phone stays over its limit.
+    if (phoneAgitated() && !_pet.sleeping(_pet.selected())) {
+      if (!_phoneSince) _phoneSince = now;
+      else if (now - _phoneSince >= PHONE_LOVE_MS) {
+        _phoneSince = now;
+        _pet.annoy(1);
+      }
+    } else {
+      _phoneSince = 0;
+    }
     if (_pet.revision() != _seenRevision) {
       if (_familyRoom) {
         const uint8_t cat = _pet.selected();
@@ -2197,6 +2211,12 @@ void Ui::renderStage() {
     case Mood::Sick: pose.eyes = CatPose::Eyes::Sad; pose.mouth = CatPose::Mouth::Neutral; break;
     case Mood::Sleeping: break;
   }
+  // Phone over an app limit: the cat sulks until you put it down.
+  if (!asleep && phoneAgitated()) {
+    pose.eyes = CatPose::Eyes::Sad;
+    pose.mouth = CatPose::Mouth::Frown;
+    pose.blush = false;
+  }
   if (now < _blinkUntil && pose.eyes != CatPose::Eyes::Happy) pose.eyes = CatPose::Eyes::Closed;
   if ((asleep && _settle > 0.18f && _settle < 0.48f) ||
       (!asleep && _settle > 0.34f && _settle < 0.58f)) pose.mouth = CatPose::Mouth::Open;
@@ -2417,13 +2437,16 @@ void Ui::renderStage() {
     _stage.fillRoundRect(_brushX - 7, _brushY - 5, 13, 8, 3, rgb(202, 136, 83));
     for (int x = -5; x <= 3; x += 2) _stage.drawFastVLine(_brushX + x, _brushY + 2, 4, pal::ink);
   }
-  char owner[25];
-  snprintf(owner, sizeof(owner), "%s's room", _pet.name(_roomCat));
-  _stage.setFont(&fonts::Font2);
-  _stage.setTextDatum(textdatum_t::middle_left);
-  _stage.setTextColor(pal::ink);
-  _stage.fillRoundRect(4, HUD_H + 1, min(118, int(_stage.textWidth(owner)) + 12), 20, 5, pal::paper);
-  _stage.drawString(owner, 10, HUD_H + 11);
+  // The clock face hides the room label, so the screen reads as a plain clock.
+  if (!_idleClockAt) {
+    char owner[25];
+    snprintf(owner, sizeof(owner), "%s's room", _pet.name(_roomCat));
+    _stage.setFont(&fonts::Font2);
+    _stage.setTextDatum(textdatum_t::middle_left);
+    _stage.setTextColor(pal::ink);
+    _stage.fillRoundRect(4, HUD_H + 1, min(118, int(_stage.textWidth(owner)) + 12), 20, 5, pal::paper);
+    _stage.drawString(owner, 10, HUD_H + 11);
+  }
   if (_idleClockAt) drawIdleClock(now);
   else drawRoomHud(now);
   _stage.pushSprite(&_lcd, 0, STAGE_Y);
@@ -2459,7 +2482,8 @@ void Ui::drawRoomHud(uint32_t now) {
   const bool resting = needsBreak(_pet.selected(), now);
   const uint32_t angryUntil = _interactions[_pet.selected()].angryUntil;
   const bool angry = resting && angryUntil && int32_t(angryUntil - now) > 0;
-  if (resting || justDone || wish != Wish::None) {
+  const bool phone = phoneAgitated() && !_pet.sleeping(_pet.selected());
+  if (resting || justDone || wish != Wish::None || phone) {
     _stage.fillRoundRect(123, HUD_H + 1, 113, 20, 6, resting ? rgb(248, 213, 218) : pal::paper);
     _stage.setTextColor(pal::ink);
     char visit[22];
@@ -2467,7 +2491,7 @@ void Ui::drawRoomHud(uint32_t now) {
       snprintf(visit, sizeof(visit), "Visit %s", _pet.name(_visitTarget[_pet.selected()]));
       _stage.setFont(&fonts::Font0);
     }
-    _stage.drawString(angry ? "Angry" : resting ? "Needs a break" : justDone ? "Wish fulfilled" :
+    _stage.drawString(angry ? "Angry" : phone ? "Too much phone" : resting ? "Needs a break" : justDone ? "Wish fulfilled" :
                       wish == Wish::Visit ? visit : WISH_LABELS[static_cast<uint8_t>(wish)], 179, HUD_H + 11);
     _stage.setFont(&fonts::Font2);
   }
@@ -4857,7 +4881,7 @@ void Ui::onPress(Hit hit) {
       if (WiFi.status() == WL_CONNECTED) {
         const String ip = WiFi.localIP().toString();
         _lcd.drawString("Scan in CyberCat app", W / 2, 24);
-        _lcd.qrcode(String("cybercat:") + ip, 30, 44, 180, 2);
+        _lcd.qrcode(String("cybercat:") + ip + "#" + pairingToken(), 30, 44, 180, 2);
         _lcd.setTextColor(pal::ink, pal::white);
         _lcd.drawString(ip, W / 2, 244);
       } else {

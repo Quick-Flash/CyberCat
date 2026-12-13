@@ -14,6 +14,11 @@ public class CompanionActivity extends ZguiActivity {
         runOnUiThread(() -> new LimitsDialog(this).show());
     }
 
+    public void saveBoard(String address, String token) {
+        getSharedPreferences(UsageMonitor.BOARD, MODE_PRIVATE).edit()
+                .putString("address", address).putString("token", token).apply();
+    }
+
     public void setCare(boolean enabled, String address, String deviceId) {
         runOnUiThread(() -> {
             if (enabled && android.os.Build.VERSION.SDK_INT >= 33 &&

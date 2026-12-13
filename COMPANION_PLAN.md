@@ -11,7 +11,7 @@ DigiCat Companion will show the household, warn when a cat needs care, and optio
 - Extend the status payload with stable cat IDs and appearance values. Keep current fields readable by older builds. The app displays stats even if appearance fields are missing.
 - Check on Hosyond and Pixel that two cats update independently, app restart restores pairing, and reconnect works after changing the board's address.
 - Add a payload version to `/status`. When the board's firmware is older than the app expects, the app says so instead of hiding missing fields.
-- `/status` stays read-only and unauthenticated on local Wi-Fi. Anyone on the network can read cat stats. Revisit before the board accepts any write, including the limit state in section 4.
+- `/status` stays read-only and unauthenticated on local Wi-Fi. Anyone on the network can read cat stats. The only write, `POST /limit`, needs the pairing token the board shows in its QR code (`cybercat:<ip>#<token>`), kept in NVS.
 
 **Done:** polling pauses in the background (`CompanionActivity.isForeground()` over JNI) and resumes on return. The app reads `schema` from `/status` and warns when the board's firmware is older.
 
@@ -51,9 +51,9 @@ Before signing off on shared artwork, compare renders for each life stage and re
 - Add an opt-in Android Usage Access flow. Let user choose apps and set both session and daily limits for each. Show time spent today in selected apps.
 - Read Android usage events since last processed timestamp. Count foreground time per selected app and local calendar day. End session when user switches apps or locks screen. Alert once per exceeded session and once per exceeded day; persist last processed event, totals, and alert state across restarts.
 - Batch usage reads for history and delayed reminders. Prototype timely reminders with one opt-in foreground monitor that checks only while the screen is active, uses no network, and stops when disabled. Validate Android foreground service requirements before shipping that mode. Keep the persistent notification visible while it runs.
-- Keep app limits independent of DigiCat connectivity. If we add optional cat behavior later, send only the limit state over local Wi-Fi. Easing negative effects is the only planned effect. No Love bonus, voice, or manual focus session.
+- App limits work without the board. When paired by QR, the cat reacts by default: while the foreground app is over its session or daily limit, the monitor sends `POST /limit` (pairing token plus over flag) every 15 seconds. The cat looks sad, shows "Too much phone", and loses 1 love every 5 minutes. The board drops the state 2 minutes after the last report. Only the over flag leaves the phone, never app names or times. No Love bonus, voice, or manual focus session.
 
-**Remaining:** Usage Access, per-app limits, persisted state, and the opt-in foreground monitor are built. Validate the `specialUse` foreground service against current Android rules; Play distribution needs a written justification for it. Test across reboot, day rollover, and screen lock.
+**Remaining:** Usage Access, per-app limits, persisted state, the opt-in foreground monitor, and the cat reaction are built. Test the reaction after a QR pairing. Validate the `specialUse` foreground service against current Android rules; Play distribution needs a written justification for it. Test across reboot, day rollover, and screen lock.
 
 ## 5. Build, CI releases, and in-app updates
 

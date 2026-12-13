@@ -65,6 +65,9 @@ struct State {
     status_file: Option<PathBuf>,
     update: RwSignal<Option<updates::Update>, LocalStorage>,
     update_dir: Option<PathBuf>,
+    /// Pairing secret from the board's QR; lets the board react to app limits.
+    token: RwSignal<Option<String>, LocalStorage>,
+    token_file: Option<PathBuf>,
 }
 
 fn fetch(address: String) -> Result<Status, String> {
@@ -238,6 +241,10 @@ fn refresh(state: State) {
                     if state.care_enabled.get_untracked() {
                         let _ = scanner::configure_care(true, &resolved, id);
                     }
+                    #[cfg(target_os = "android")]
+                    if let Some(token) = state.token.get_untracked() {
+                        let _ = scanner::save_board(&resolved, &token);
+                    }
                 }
                 state.target.set(resolved.clone());
                 state.address.set(resolved.clone());
@@ -349,7 +356,14 @@ fn Companion() -> impl IntoView {
         let scan_state = state.clone();
         let scan_timer = set_interval(Duration::from_millis(250), move || {
             if let Ok(Some(result)) = scanner::call(false) {
-                if let Some(ip) = result.strip_prefix("cybercat:") {
+                if let Some(code) = result.strip_prefix("cybercat:") {
+                    let (ip, token) = code.split_once('#').unwrap_or((code, ""));
+                    if !token.is_empty() {
+                        scan_state.token.set(Some(token.to_owned()));
+                        if let Some(path) = &scan_state.token_file {
+                            let _ = std::fs::write(path, token);
+                        }
+                    }
                     scan_state.address.set(ip.to_owned());
                     connect(scan_state.clone());
                 } else {
@@ -392,8 +406,17 @@ fn Companion() -> impl IntoView {
     #[cfg(not(target_os = "android"))]
     let care_button = ();
     #[cfg(target_os = "android")]
-    let limits_button =
-        view! { Button(on:click=move |_| { let _ = scanner::open_limits(); }) {"App limits"} };
+    let limits_button = {
+        let token = state.token;
+        view! {
+            column(class="setup") {
+                Button(on:click=move |_| { let _ = scanner::open_limits(); }) {"App limits"}
+                if move ||token.with(Option::is_none) {
+                    text(class="hint") {"Scan the code on CyberCat so your cat reacts when you go over an app limit."}
+                }
+            }
+        }
+    };
     #[cfg(not(target_os = "android"))]
     let limits_button = ();
     #[cfg(target_os = "android")]
@@ -568,6 +591,13 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
     let device_id = device_id_file
         .as_ref()
         .and_then(|path| std::fs::read_to_string(path).ok());
+    let token_file = android_app
+        .internal_data_path()
+        .map(|dir| dir.join("pair-token"));
+    let token = token_file
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .filter(|token| !token.is_empty());
     let care_file = android_app
         .internal_data_path()
         .map(|dir| dir.join("care-enabled"));
@@ -614,6 +644,8 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
                 portrait_dir: portrait_dir.clone(),
                 status: RwSignal::new_local(cached_status.clone()),
                 status_file: status_file.clone(),
+                token: RwSignal::new_local(token.clone()),
+                token_file: token_file.clone(),
                 ..State::default()
             })
         })

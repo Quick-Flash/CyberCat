@@ -24,6 +24,8 @@ import java.util.Calendar;
 public class UsageMonitor extends Service {
     static final String CHANNEL = "app-limits";
     static final String PREFS = "app-limits";
+    static final String BOARD = "board";
+    private boolean reportedOver = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -132,6 +134,7 @@ public class UsageMonitor extends Service {
             account(daily, active, accountedUntil, now, day);
             accountedUntil = now;
             sessionNotified = checkLimits(limits, daily, dailyNotified, active, sessionStart, now, sessionNotified);
+            reportToCat(overLimit(limits, daily, active, sessionStart, now));
             android.util.Log.d("CyberCatUsage", "active=" + active + " sessionMs=" + (now - sessionStart) + " dailyMs=" + daily.optLong(active));
             prefs.edit().putLong("day", day).putLong("cursor", now)
                     .putString("active", active).putLong("sessionStart", sessionStart)
@@ -157,6 +160,46 @@ public class UsageMonitor extends Service {
             dailyNotified.put(active, true);
         }
         return sessionNotified;
+    }
+
+    private static boolean overLimit(JSONObject limits, JSONObject daily, String active, long sessionStart, long now) {
+        JSONObject limit = limits.optJSONObject(active);
+        if (limit == null) return false;
+        long sessionLimit = limit.optLong("session", 0) * 60_000;
+        long dailyLimit = limit.optLong("daily", 0) * 60_000;
+        return (sessionLimit > 0 && sessionStart > 0 && now - sessionStart >= sessionLimit)
+                || (dailyLimit > 0 && daily.optLong(active) >= dailyLimit);
+    }
+
+    // Tells the paired cat while an app is over its limit. The board forgets after two minutes,
+    // so repeat while over and send one "clear" when it ends.
+    private void reportToCat(boolean over) {
+        if (!over && !reportedOver) return;
+        SharedPreferences board = getSharedPreferences(BOARD, MODE_PRIVATE);
+        String address = board.getString("address", "");
+        String token = board.getString("token", "");
+        if (address.isEmpty() || token.isEmpty()) return;
+        reportedOver = over;
+        new Thread(() -> {
+            java.net.HttpURLConnection connection = null;
+            try {
+                String host = address.startsWith("http://") ? address : "http://" + address;
+                connection = (java.net.HttpURLConnection) new java.net.URL(host + "/limit").openConnection();
+                connection.setConnectTimeout(3000);
+                connection.setReadTimeout(3000);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                byte[] body = ("token=" + java.net.URLEncoder.encode(token, "UTF-8") + "&over=" + (over ? "1" : "0")).getBytes("UTF-8");
+                try (java.io.OutputStream output = connection.getOutputStream()) { output.write(body); }
+                int code = connection.getResponseCode();
+                if (code != 204) android.util.Log.w("CyberCatUsage", "cat limit report answered " + code);
+            } catch (Exception error) {
+                android.util.Log.d("CyberCatUsage", "cat unreachable: " + error.getMessage());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }, "cat-limit-report").start();
     }
 
     private static void account(JSONObject daily, String active, long from, long to, long day) throws Exception {

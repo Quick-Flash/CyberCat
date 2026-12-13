@@ -34,6 +34,26 @@ pub fn configure_care(enabled: bool, address: &str, device_id: &str) -> Result<(
     .map_err(|error: jni::errors::Error| error.to_string())
 }
 
+/// Hands the board address and pairing token to the usage monitor.
+pub fn save_board(address: &str, token: &str) -> Result<(), String> {
+    let app = APP.get().ok_or("Android activity unavailable")?;
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| {
+        let raw = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        let address = JString::from_str(env, address)?;
+        let token = JString::from_str(env, token)?;
+        env.call_method(
+            activity.as_ref(),
+            jni_str!("saveBoard"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+            &[JValue::Object(address.as_ref()), JValue::Object(token.as_ref())],
+        )?;
+        Ok(())
+    })
+    .map_err(|error: jni::errors::Error| error.to_string())
+}
+
 pub fn setup_wifi(ssid: &str, password: &str) -> Result<(), String> {
     let app = APP.get().ok_or("Android activity unavailable")?;
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
@@ -170,12 +190,16 @@ extern "system" fn Java_dev_cybercat_companion_CompanionActivity_decode<'a>(
                 {
                     if let Ok(data) = code.decode()
                         && let Ok(text) = std::str::from_utf8(&data.payload)
-                        && let Some(ip) = text
-                            .strip_prefix("cybercat:")
-                            .and_then(|s| s.parse::<Ipv4Addr>().ok())
+                        && let Some(code) = text.strip_prefix("cybercat:")
                     {
-                        address = Some(ip.to_string());
-                        break;
+                        let (ip, token) = code.split_once('#').unwrap_or((code, ""));
+                        if let Ok(ip) = ip.parse::<Ipv4Addr>()
+                            && token.len() <= 32
+                            && token.bytes().all(|b| b.is_ascii_hexdigit())
+                        {
+                            address = Some(if token.is_empty() { ip.to_string() } else { format!("{ip}#{token}") });
+                            break;
+                        }
                     }
                 }
             }

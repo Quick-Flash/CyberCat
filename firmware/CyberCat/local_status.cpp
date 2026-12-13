@@ -6,17 +6,31 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
+#include <Preferences.h>
+#include <esp_system.h>
 
 namespace {
 WebServer server(80);
 bool started = false;
 const Pet* currentPet = nullptr;
 char boardId[13];
+uint32_t overUntil = 0;
+constexpr uint32_t OVER_HOLD_MS = 120000;  // the phone refreshes every 15 s while over
+
+void limit() {
+  const char* token = pairingToken();
+  if (!token[0] || server.arg("token") != token) {
+    server.send(403, "text/plain", "Wrong pairing token");
+    return;
+  }
+  overUntil = server.arg("over") == "1" ? millis() + OVER_HOLD_MS : 0;
+  server.send(204);
+}
 
 void status(const Pet& pet) {
   char payload[2400];
-  int length = snprintf(payload, sizeof(payload), "{\"schema\":1,\"deviceId\":\"%s\",\"timestamp\":%lu,\"selected\":%u,\"cats\":[",
-                        boardId, static_cast<unsigned long>(time(nullptr)), unsigned(pet.selected()));
+  int length = snprintf(payload, sizeof(payload), "{\"schema\":1,\"deviceId\":\"%s\",\"timestamp\":%lu,\"selected\":%u,\"agitated\":%s,\"cats\":[",
+                        boardId, static_cast<unsigned long>(time(nullptr)), unsigned(pet.selected()), phoneOverLimit() ? "true" : "false");
   constexpr const char* stages[] = {"kitten", "young", "adult"};
   constexpr const char* coats[] = {"ginger", "lilac", "gray", "cream", "tuxedo", "calico", "seal-point", "black", "snow", "chocolate", "silver", "blue"};
   constexpr const char* bodies[] = {"classic", "slim", "stocky", "fluffy"};
@@ -91,11 +105,31 @@ void beginLocalStatus(const Pet& pet) {
   if (MDNS.begin(hostname)) MDNS.addService("http", "tcp", 80);
   currentPet = &pet;
   server.on("/status", HTTP_GET, [] { status(*currentPet); });
+  server.on("/limit", HTTP_POST, limit);
   server.onNotFound([] { portrait(*currentPet); });
   server.begin();
   started = true;
   Serial.printf("[local-status] http://%s/status\n", WiFi.localIP().toString().c_str());
 }
+
+const char* pairingToken() {
+  static char token[17] = "";
+  if (token[0]) return token;
+  Preferences prefs;
+  if (!prefs.begin("cybercat-pair", false)) return token;
+  const String saved = prefs.getString("token", "");
+  if (saved.length() == 16) {
+    strlcpy(token, saved.c_str(), sizeof(token));
+  } else {
+    snprintf(token, sizeof(token), "%08lx%08lx", static_cast<unsigned long>(esp_random()),
+             static_cast<unsigned long>(esp_random()));
+    prefs.putString("token", token);
+  }
+  prefs.end();
+  return token;
+}
+
+bool phoneOverLimit() { return overUntil && int32_t(overUntil - millis()) > 0; }
 
 void updateLocalStatus(const Pet& pet) {
   if (!started && WiFi.status() == WL_CONNECTED) {

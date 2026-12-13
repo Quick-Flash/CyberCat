@@ -156,6 +156,8 @@ class Ui {
   uint8_t  _testTab = 0, _testOther = 0;
 #endif
   uint32_t _seenRevision = 0;
+  uint32_t _phoneSince = 0;
+  static constexpr uint32_t PHONE_LOVE_MS = 5 * 60 * 1000UL;
   bool     _shownSick = false;
   int8_t   _shownPct[5] = {-1, -1, -1, -1, -1};
   char     _shownHeader[24] = "";
