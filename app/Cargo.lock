@@ -883,6 +883,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "cybercat-companion"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "jni 0.22.4",
+ "quircs",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "zgui",
+ "zgui-image",
+ "zgui-ui",
+ "zgui-ui-tokens",
+]
+
+[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -951,23 +968,6 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
-]
-
-[[package]]
-name = "digicat-companion"
-version = "0.1.0"
-dependencies = [
- "image",
- "jni 0.22.4",
- "quircs",
- "serde",
- "serde_json",
- "sha2",
- "ureq",
- "zgui",
- "zgui-image",
- "zgui-ui",
- "zgui-ui-tokens",
 ]
 
 [[package]]

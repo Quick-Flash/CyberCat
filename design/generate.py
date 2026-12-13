@@ -27,7 +27,7 @@ for coat in coats:
 cpp += ['};']
 for label, field in [('heads','body_heads'),('widths','body_widths'),('heights','body_heights')]:
     cpp.append(f'constexpr float {label}[] = {{' + ', '.join(map(str, data[field])) + '};')
-output('firmware/DigiCat/cat_looks.h', '\n'.join(cpp) + '\n')
+output('firmware/CyberCat/cat_looks.h', '\n'.join(cpp) + '\n')
 
 rust = ['// Generated from design/cats.json. Run design/generate.py after edits.',
         'pub struct CatLook { pub name: &\'static str, pub fur: [u8; 3], pub stripe: [u8; 3], pub eyes: [u8; 3], pub belly: [u8; 3], pub markings: &\'static str, pub natural_belly: &\'static str }',

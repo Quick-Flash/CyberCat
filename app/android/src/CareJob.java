@@ -1,4 +1,4 @@
-package dev.digicat.companion;
+package dev.cybercat.companion;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -108,7 +108,7 @@ public class CareJob extends JobService {
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String message = alert.equals("vet") ? name + " needs a vet" : name + " is sick";
         Notification notification = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("DigiCat needs care")
+                .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("CyberCat needs care")
                 .setContentText(message).setContentIntent(tap).setAutoCancel(true).build();
         manager.notify((id + alert).hashCode(), notification);
     }

@@ -1,4 +1,6 @@
-# 🐱 DigiCat - Virtual Pet for the ESP32 "Cheap Yellow Display"
+# 🐱 CyberCat - Virtual Pet for the ESP32 "Cheap Yellow Display"
+
+CyberCat is a fork of [DigiCat](https://github.com/aquascape123/digicat) by aquascape123 (MIT License). It adds a companion Android app and a local status API.
 
 A tiny cat that lives on your desk. Feed it, play with it, stroke it, put it to bed,
 and watch it grow from kitten to adult cat. It remembers everything across power cycles.
@@ -24,11 +26,11 @@ and watch it grow from kitten to adult cat. It remembers everything across power
 | Board | Display | Status |
 |---|---|---|
 | **ESP32-2432S024R** (CYD 2.4") | 240x320, ST7789 or ILI9341, resistive | default, case included |
-| **ESP32-2432S028R** (CYD 2.8") | 240x320 ILI9341, resistive | set `DIGICAT_BOARD` in `config.h` |
+| **ESP32-2432S028R** (CYD 2.8") | 240x320 ILI9341, resistive | set `CYBERCAT_BOARD` in `config.h` |
 
 ## 🚀 Quick start: web flasher
 
-1. Open **[the DigiCat web flasher](https://aquascape123.github.io/digicat/web_flasher)** in Chrome or Edge
+1. Open **[the upstream DigiCat web flasher](https://aquascape123.github.io/digicat/web_flasher)** in Chrome or Edge (it flashes DigiCat firmware, not CyberCat)
 2. Pick your board size, connect it over USB, then click *Install*
 3. On first boot, tap the four arrow tips to calibrate the touch screen
 
@@ -36,24 +38,24 @@ and watch it grow from kitten to adult cat. It remembers everything across power
 
 1. Arduino IDE 2.x with **esp32 by Espressif** (built and tested with 2.0.14)
 2. Library Manager: install **LovyanGFX**. TFT_eSPI and XPT2046_Touchscreen are no longer needed.
-3. Open `firmware/DigiCat/DigiCat.ino`, check the board in `config.h`
+3. Open `firmware/CyberCat/CyberCat.ino`, check the board in `config.h`
 4. Board: **ESP32 Dev Module**, then Upload
 
 Command line:
 ```bash
-arduino-cli compile --fqbn esp32:esp32:esp32 firmware/DigiCat
+arduino-cli compile --fqbn esp32:esp32:esp32 firmware/CyberCat
 ```
-For the 2.8" board, add `--build-property "compiler.cpp.extra_flags=-DDIGICAT_BOARD=2"`.
+For the 2.8" board, add `--build-property "compiler.cpp.extra_flags=-DCYBERCAT_BOARD=2"`.
 
-For the Hosyond 2.4" ESP32-32E (LCDWiki E32R24P), select `BOARD_E32R24P` in `config.h` or add `--build-property "compiler.cpp.extra_flags=-DDIGICAT_BOARD=3"`.
+For the Hosyond 2.4" ESP32-32E (LCDWiki E32R24P), select `BOARD_E32R24P` in `config.h` or add `--build-property "compiler.cpp.extra_flags=-DCYBERCAT_BOARD=3"`.
 
 ### Test firmware
 
-Test controls are compiled out of standard firmware. Build a separate test image with `-DDIGICAT_TEST_BUILD=1`. For the Hosyond E32R24P, build it with both flags:
+Test controls are compiled out of standard firmware. Build a separate test image with `-DCYBERCAT_TEST_BUILD=1`. For the Hosyond E32R24P, build it with both flags:
 
 ```bash
-arduino-cli compile --fqbn esp32:esp32:esp32 --build-path /tmp/digicat-test-build \
-  --build-property "compiler.cpp.extra_flags=-DDIGICAT_BOARD=3 -DDIGICAT_TEST_BUILD=1" firmware/DigiCat
+arduino-cli compile --fqbn esp32:esp32:esp32 --build-path /tmp/cybercat-test-build \
+  --build-property "compiler.cpp.extra_flags=-DCYBERCAT_BOARD=3 -DCYBERCAT_TEST_BUILD=1" firmware/CyberCat
 ```
 
 Test firmware shows a `-test` version suffix on boot. Open **Settings → Start test mode** to test with a temporary copy of your household and unlimited coins. **Stats** adjusts Food, Play, Energy, Health, and Love. **Age/health** sets a growth stage, adjusts age by a day, or simulates illness that needs medicine or a vet. **Family** adds adult cats, sets friendship, pairs eligible cats, and triggers kitten births for eligible couples. Use **Back to room** to try normal gameplay with the changes. Open **Test controls** to make more changes, or tap **Discard & exit** to reboot into your saved household. A restart also discards the test session.
@@ -62,23 +64,23 @@ Test firmware shows a `-test` version suffix on boot. Open **Settings → Start 
 
 An opt-in build can publish household status every 10 seconds over MQTT/TLS. It uses saved Wi-Fi and waits for a valid clock before verifying the broker certificate. Regular builds have no MQTT publisher. The prototype publishes only after a cat has been created and pauses during test mode.
 
-Create a private `digicat_mqtt_config.h` outside the repository with these values:
+Create a private `cybercat_mqtt_config.h` outside the repository with these values:
 
 - `MQTT_STATUS_URI` and `MQTT_STATUS_TOPIC` for your broker and device topic.
 - `MQTT_STATUS_CA` containing the PEM trust anchor for the broker.
 - `MQTT_STATUS_USERNAME` and `MQTT_STATUS_PASSWORD` if your broker requires a login.
 
-For Hosyond, pass `-DDIGICAT_BOARD=3 -DDIGICAT_MQTT_STATUS=1 -I/path/to/private/config` as `compiler.cpp.extra_flags`. The QoS 1 message includes a schema version, Unix timestamp, selected cat index, and each cat’s name, stage, needs, sleep, and illness status. Firmware built with credentials should stay private.
+For Hosyond, pass `-DCYBERCAT_BOARD=3 -DCYBERCAT_MQTT_STATUS=1 -I/path/to/private/config` as `compiler.cpp.extra_flags`. The QoS 1 message includes a schema version, Unix timestamp, selected cat index, and each cat’s name, stage, needs, sleep, and illness status. Firmware built with credentials should stay private.
 
 ### Backlight
 
-Open **Settings → Backlight** to set day and night brightness in 5% steps. Tap a brightness value to preview it. Enable the schedule, set start and end times in 30-minute steps, then tap **Save & Back**. A night schedule can cross midnight. DigiCat uses its local clock for the schedule and day brightness until the clock is synced.
+Open **Settings → Backlight** to set day and night brightness in 5% steps. Tap a brightness value to preview it. Enable the schedule, set start and end times in 30-minute steps, then tap **Save & Back**. A night schedule can cross midnight. CyberCat uses its local clock for the schedule and day brightness until the clock is synced.
 
 ### Room clock
 
-Install WiFiManager from Arduino Library Manager. Tap the gear icon → **Set up Wi-Fi**. Join `DigiCat Setup` using the password shown on the screen, open `192.168.4.1`, and select a 2.4 GHz Wi-Fi network. DigiCat saves the connection and gets time over SNTP on later boots. The header shows local time in 24-hour format. Set `ROOM_TIMEZONE` in `config.h` for your local time zone.
+Install WiFiManager from Arduino Library Manager. Tap the gear icon → **Set up Wi-Fi**. Join `CyberCat Setup` using the password shown on the screen, open `192.168.4.1`, and select a 2.4 GHz Wi-Fi network. CyberCat saves the connection and gets time over SNTP on later boots. The header shows local time in 24-hour format. Set `ROOM_TIMEZONE` in `config.h` for your local time zone.
 
-Tap **Cancel** on DigiCat to leave Wi-Fi setup. To recalibrate the resistive screen, tap the gear icon → **Calibrate touch** and follow the four targets.
+Tap **Cancel** on CyberCat to leave Wi-Fi setup. To recalibrate the resistive screen, tap the gear icon → **Calibrate touch** and follow the four targets.
 
 ### Cats and shop
 
@@ -121,10 +123,10 @@ holds the screen at 16°. Four parts, all in `case/stl`:
 
 | Part | Print orientation | Notes |
 |---|---|---|
-| `digicat_fit_test.stl` | face down | **Print this first** (~20 min): drop the board in and check the screen opening |
-| `digicat_body.stl` | face down (textured plate looks great) | inner ears and paw prints are 0.6 mm deep, so you can fill them with a second colour |
-| `digicat_back.stl` | outer face down | 4 posts clamp the PCB against the front |
-| `digicat_tail.stl` | on its side | the stand |
+| `cybercat_fit_test.stl` | face down | **Print this first** (~20 min): drop the board in and check the screen opening |
+| `cybercat_body.stl` | face down (textured plate looks great) | inner ears and paw prints are 0.6 mm deep, so you can fill them with a second colour |
+| `cybercat_back.stl` | outer face down | 4 posts clamp the PCB against the front |
+| `cybercat_tail.stl` | on its side | the stand |
 
 PLA/PETG, 0.2 mm layers, 3 walls, no supports.
 
@@ -146,7 +148,7 @@ LED glow spot.
 
 ## 📁 Project structure
 ```
-firmware/DigiCat/   Arduino sketch (config.h, display.h, pet.*, art.*, ui.*)
+firmware/CyberCat/   Arduino sketch (config.h, display.h, pet.*, art.*, ui.*)
 case/               case generator, STL files, preview
 web_flasher/        browser-based installer (ESP Web Tools)
 ```

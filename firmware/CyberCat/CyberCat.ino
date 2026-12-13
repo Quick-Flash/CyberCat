@@ -1,6 +1,6 @@
 /*
- * DigiCat - a tiny virtual cat for the ESP32 "Cheap Yellow Display"
- * https://github.com/aquascape123/digicat  (MIT License)
+ * CyberCat - a tiny virtual cat for the ESP32 "Cheap Yellow Display"
+ * Fork of DigiCat: https://github.com/aquascape123/digicat  (MIT License)
  *
  * Boards:   ESP32-2432S024R (2.4") or ESP32-2432S028R (2.8"), pick one in config.h
  * Library:  LovyanGFX (Library Manager). No setup files to copy.
@@ -19,10 +19,10 @@
 #include "art.h"
 #include "pet.h"
 #include "ui.h"
-#ifdef DIGICAT_MQTT_STATUS
+#ifdef CYBERCAT_MQTT_STATUS
 #include "mqtt_status.h"
 #endif
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
 #include "local_status.h"
 #endif
 
@@ -41,7 +41,7 @@ struct SavedWiFi {
 static void connectSavedWiFi() {
   Preferences prefs;
   SavedWiFi saved{};
-  if (prefs.begin("digicat-wifi", true) &&
+  if (prefs.begin("cybercat-wifi", true) &&
       prefs.getBytesLength("station") == sizeof(saved) &&
       prefs.getBytes("station", &saved, sizeof(saved)) == sizeof(saved) && saved.ssid[0]) {
     saved.ssid[32] = '\0';
@@ -61,7 +61,7 @@ static void saveConnectedWiFi() {
   memcpy(saved.ssid, station.sta.ssid, sizeof(station.sta.ssid));
   memcpy(saved.password, station.sta.password, sizeof(station.sta.password));
   Preferences prefs;
-  if (prefs.begin("digicat-wifi", false)) {
+  if (prefs.begin("cybercat-wifi", false)) {
     SavedWiFi previous{};
     const bool unchanged = prefs.getBytesLength("station") == sizeof(previous) &&
                            prefs.getBytes("station", &previous, sizeof(previous)) == sizeof(previous) &&
@@ -83,7 +83,7 @@ static void setupWiFi(bool configure) {
   lcd.setFont(&fonts::Font2);
   lcd.setTextDatum(textdatum_t::middle_center);
   lcd.setTextColor(pal::ink);
-  lcd.drawString("Set up in the DigiCat app", lcd.width() / 2, 96);
+  lcd.drawString("Set up in the CyberCat app", lcd.width() / 2, 96);
   lcd.drawString("or join Wi-Fi: " SETUP_WIFI_SSID, lcd.width() / 2, 130);
   lcd.drawString("Password: " SETUP_WIFI_PASSWORD, lcd.width() / 2, 156);
   lcd.drawString("Open 192.168.4.1", lcd.width() / 2, 196);
@@ -143,7 +143,7 @@ static void updateClock() {
     }
     if (length == 1 && line[0] == '?') {
       ui.logIdleStatus();
-#ifdef DIGICAT_MQTT_STATUS
+#ifdef CYBERCAT_MQTT_STATUS
       logMqttStatus(pet);
 #endif
     }
@@ -187,7 +187,7 @@ static void calibrateTouch(bool force) {
 static void recalibrateTouch() { calibrateTouch(true); }
 
 static void clearDeviceSettings() {
-  for (const char* name : {"touch", "digicat-wifi", "backlight", "clock"}) {
+  for (const char* name : {"touch", "cybercat-wifi", "backlight", "clock"}) {
     Preferences prefs;
     if (prefs.begin(name, false)) {
       prefs.clear();
@@ -207,17 +207,17 @@ static void splash() {
   lcd.setTextColor(pal::ink);
   lcd.setTextDatum(textdatum_t::middle_center);
   lcd.setFont(&fonts::FreeSansBold18pt7b);
-  lcd.drawString("DigiCat", lcd.width() / 2, 230);
+  lcd.drawString("CyberCat", lcd.width() / 2, 230);
   lcd.setFont(&fonts::Font2);
   lcd.setTextColor(rgb(150, 140, 160));
-  lcd.drawString("v" DIGICAT_VERSION, lcd.width() / 2, 262);
+  lcd.drawString("v" CYBERCAT_VERSION, lcd.width() / 2, 262);
 }
 
 void setup() {
   Serial.begin(115200);
   setenv("TZ", ROOM_TIMEZONE, 1);
   tzset();
-  Serial.println("\nDigiCat v" DIGICAT_VERSION);
+  Serial.println("\nCyberCat v" CYBERCAT_VERSION);
   randomSeed(esp_random());
 
   lcd.init();
@@ -236,7 +236,7 @@ void setup() {
 
   pet.begin();
   ui.begin();
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
   beginLocalStatus(pet);
 #endif
 }
@@ -245,10 +245,10 @@ void loop() {
   updateNetworkClock();
   updateClock();
   pet.update();
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
   updateLocalStatus(pet);
 #endif
-#ifdef DIGICAT_MQTT_STATUS
+#ifdef CYBERCAT_MQTT_STATUS
   updateMqttStatus(pet);
 #endif
   ui.update();

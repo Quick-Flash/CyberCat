@@ -151,7 +151,7 @@ pub fn call(scan: bool) -> Result<Option<String>, String> {
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_dev_digicat_companion_CompanionActivity_decode<'a>(
+extern "system" fn Java_dev_cybercat_companion_CompanionActivity_decode<'a>(
     mut env: EnvUnowned<'a>,
     _: JClass<'a>,
     width: i32,
@@ -171,7 +171,7 @@ extern "system" fn Java_dev_digicat_companion_CompanionActivity_decode<'a>(
                     if let Ok(data) = code.decode()
                         && let Ok(text) = std::str::from_utf8(&data.payload)
                         && let Some(ip) = text
-                            .strip_prefix("digicat:")
+                            .strip_prefix("cybercat:")
                             .and_then(|s| s.parse::<Ipv4Addr>().ok())
                     {
                         address = Some(ip.to_string());

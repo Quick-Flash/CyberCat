@@ -1,4 +1,4 @@
-// DigiCat - pet simulation and persistence (no drawing code here)
+// CyberCat - pet simulation and persistence (no drawing code here)
 #pragma once
 #include "config.h"
 #include <stddef.h>
@@ -38,7 +38,7 @@ class Pet {
   bool reset();          // clear the household and save fresh setup
   void update();         // call every loop; advances the simulation clock
   void saveIfDue();
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
   bool beginTest();
   bool testMode() const { return _testMode; }
   enum class TestStat : uint8_t { Food, Fun, Energy, Health, Love };
@@ -252,7 +252,7 @@ class Pet {
   uint32_t _lastMinute = 0;
   uint32_t _lastSave = 0;
   uint32_t _lastPet[MAX_CATS]{};
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
   bool     _testMode = false;
 #endif
   bool     _dirty = false;

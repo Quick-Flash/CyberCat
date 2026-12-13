@@ -50,7 +50,7 @@ void Pet::migrateHouse(const HouseholdData<Slots, DecorSlots>& previous) {
 }
 
 void Pet::begin() {
-  prefs.begin("digicat", false);
+  prefs.begin("cybercat", false);
   const size_t size = prefs.getBytesLength("house");
   constexpr size_t v6Size = offsetof(LegacyV7, adoptedDay);
   LegacyV7 previous{};
@@ -98,7 +98,7 @@ void Pet::begin() {
   } else if (!loaded) {
     _house = Household{};
     _house.cats[0] = kitten();
-    strlcpy(_house.names[0], "DigiCat", NAME_CAPACITY);
+    strlcpy(_house.names[0], "CyberCat", NAME_CAPACITY);
     LegacyHousehold old{};
     constexpr size_t legacySize = offsetof(LegacyHousehold, bond);
     if ((size == legacySize || size == 68 || size == 72 || size == sizeof(old)) &&
@@ -173,7 +173,7 @@ bool Pet::reset() {
   _house.catIds[0] = _house.nextCatId++;
   _house.decor[0] = _house.placedDecor[0] = STARTER_DECOR;
   initDrawers();
-  strlcpy(_house.names[0], "DigiCat", NAME_CAPACITY);
+  strlcpy(_house.names[0], "CyberCat", NAME_CAPACITY);
   return commit(previous);
 }
 
@@ -268,7 +268,7 @@ bool Pet::eligibleCouple(uint8_t a, uint8_t b) const {
   return !related(a, b) && gender(a) != gender(b) && stage(a) == Stage::Adult && stage(b) == Stage::Adult && !sick(a) && !sick(b);
 }
 
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
 bool Pet::beginTest() {
   if (_testMode) return true;
   // Flush real progress before all subsequent writes become RAM-only.

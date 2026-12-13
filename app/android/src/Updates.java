@@ -1,4 +1,4 @@
-package dev.digicat.companion;
+package dev.cybercat.companion;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -40,7 +40,7 @@ public final class Updates {
         if (Build.VERSION.SDK_INT >= 26 && !pm.canRequestPackageInstalls()) {
             activity.runOnUiThread(() -> activity.startActivity(new Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName()))));
-            return "Allow updates from DigiCat, then tap Install update again.";
+            return "Allow updates from CyberCat, then tap Install update again.";
         }
         Uri uri = Uri.parse("content://" + activity.getPackageName() + ".zgui.files/" + apk.getName());
         activity.runOnUiThread(() -> activity.startActivity(new Intent(Intent.ACTION_INSTALL_PACKAGE, uri)

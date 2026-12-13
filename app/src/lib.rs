@@ -153,7 +153,7 @@ fn connect(state: State) {
     if address.is_empty() {
         state
             .message
-            .set("Enter DigiCat’s local IP address.".into());
+            .set("Enter CyberCat’s local IP address.".into());
         return;
     }
     if state.target.get_untracked() != address {
@@ -185,7 +185,7 @@ fn refresh(state: State) {
                     let Some(id) = expected_id.as_deref() else {
                         return Err(error);
                     };
-                    let host = format!("digicat-{id}.local");
+                    let host = format!("cybercat-{id}.local");
                     (fetch(host.clone())?, host)
                 }
             };
@@ -193,7 +193,7 @@ fn refresh(state: State) {
                 .as_ref()
                 .is_some_and(|id| status.device_id.as_ref() != Some(id))
             {
-                return Err("Paired DigiCat identity changed".to_owned());
+                return Err("Paired CyberCat identity changed".to_owned());
             }
             Ok((status, resolved))
         })
@@ -249,7 +249,7 @@ fn refresh(state: State) {
                 state.status.set(Some(status));
                 state.last_update.set(Some(Instant::now()));
                 if old_firmware {
-                    state.message.set("DigiCat firmware is older than this app. Update the board to see every stat.".into());
+                    state.message.set("CyberCat firmware is older than this app. Update the board to see every stat.".into());
                 } else {
                     state.message.set("Connected on local Wi‑Fi".into());
                 }
@@ -263,7 +263,7 @@ fn refresh(state: State) {
                 }
             }
             Err(error) => {
-                state.message.set(format!("Can’t reach DigiCat: {error}"));
+                state.message.set(format!("Can’t reach CyberCat: {error}"));
             }
         }
     });
@@ -287,7 +287,7 @@ fn check_updates(state: State, announce: bool) {
             Ok(None) => {
                 update.set(None);
                 if announce {
-                    message.set("DigiCat is up to date.".into());
+                    message.set("CyberCat is up to date.".into());
                 }
             }
             Err(error) => {
@@ -349,7 +349,7 @@ fn Companion() -> impl IntoView {
         let scan_state = state.clone();
         let scan_timer = set_interval(Duration::from_millis(250), move || {
             if let Ok(Some(result)) = scanner::call(false) {
-                if let Some(ip) = result.strip_prefix("digicat:") {
+                if let Some(ip) = result.strip_prefix("cybercat:") {
                     scan_state.address.set(ip.to_owned());
                     connect(scan_state.clone());
                 } else {
@@ -363,7 +363,7 @@ fn Companion() -> impl IntoView {
             if let Err(error) = scanner::call(true) {
                 message.set(error);
             }
-        }) {"Scan DigiCat"} }
+        }) {"Scan CyberCat"} }
     };
     #[cfg(not(target_os = "android"))]
     let scan_button = ();
@@ -403,7 +403,7 @@ fn Companion() -> impl IntoView {
         let message = state.message;
         view! {
             column(class="setup") {
-                text(class="hint") {"New DigiCat? On DigiCat open Options → Set up Wi-Fi, then send it your home Wi-Fi."}
+                text(class="hint") {"New CyberCat? On CyberCat open Options → Set up Wi-Fi, then send it your home Wi-Fi."}
                 Input(value=ssid,label="Home Wi-Fi name",placeholder="Wi-Fi name")
                 Input(value=password,label="Home Wi-Fi password",placeholder="Password")
                 Button(on:click=move |_| {
@@ -413,7 +413,7 @@ fn Companion() -> impl IntoView {
                     } else if let Err(error) = scanner::setup_wifi(name.trim(), &password.get_untracked()) {
                         message.set(error);
                     }
-                }) {"Set up DigiCat Wi-Fi"}
+                }) {"Set up CyberCat Wi-Fi"}
             }
         }
     };
@@ -436,10 +436,10 @@ fn Companion() -> impl IntoView {
         ThemeProvider {
             scroll(class="page") {
             column(class="screen") {
-                text(class="title") {"DigiCat"}
-                text(class="hint") {"Connect to DigiCat on your home Wi‑Fi."}
+                text(class="title") {"CyberCat"}
+                text(class="hint") {"Connect to CyberCat on your home Wi‑Fi."}
                 {scan_button}
-                Input(value=state.address,label="DigiCat local IP",placeholder="192.168.1.50")
+                Input(value=state.address,label="CyberCat local IP",placeholder="192.168.1.50")
                 Button(on:click=move |_|connect(connect_state.clone())) {"Connect"}
                 text(class="message") {{move ||message_state.message.get()}}
                 {wifi_setup}
@@ -596,8 +596,8 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
         .as_deref()
         == Some("on");
     app()
-        .with_title("DigiCat")
-        .with_application_id("dev.digicat.companion")
+        .with_title("CyberCat")
+        .with_application_id("dev.cybercat.companion")
         .with_stylesheet(include_str!("style.css"))
         .with_context(move || {
             provide_local_context(State {
@@ -608,7 +608,7 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
                 device_id_file: device_id_file.clone(),
                 care_enabled: RwSignal::new_local(care_enabled),
                 care_file: care_file.clone(),
-                message: RwSignal::new_local("Enter DigiCat’s local IP address.".into()),
+                message: RwSignal::new_local("Enter CyberCat’s local IP address.".into()),
                 update_dir: update_dir.clone(),
                 portraits: RwSignal::new_local(portraits.clone()),
                 portrait_dir: portrait_dir.clone(),
@@ -621,7 +621,7 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
             move |handler| zgui::app::run_android(android_app, handler),
             || view! {Companion()},
         )
-        .expect("DigiCat companion runs");
+        .expect("CyberCat companion runs");
 }
 
 #[cfg(not(target_os = "android"))]
@@ -629,11 +629,11 @@ pub fn run() -> Result<(), zgui::Error> {
     let state = State {
         address: RwSignal::new_local(String::new()),
         status: RwSignal::new_local(None),
-        message: RwSignal::new_local("Enter DigiCat’s local IP address.".into()),
+        message: RwSignal::new_local("Enter CyberCat’s local IP address.".into()),
         ..State::default()
     };
     app()
-        .with_title("DigiCat")
+        .with_title("CyberCat")
         .with_size(390.0, 760.0)
         .with_stylesheet(include_str!("style.css"))
         .with_context(move || provide_local_context(state.clone()))

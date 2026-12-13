@@ -1,4 +1,4 @@
-package dev.digicat.companion;
+package dev.cybercat.companion;
 
 import android.Manifest;
 import android.app.AlertDialog;

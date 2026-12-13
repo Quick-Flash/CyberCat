@@ -1,4 +1,4 @@
-package dev.digicat.companion;
+package dev.cybercat.companion;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

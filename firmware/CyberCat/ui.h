@@ -1,4 +1,4 @@
-// DigiCat - screen layout, animations and touch handling
+// CyberCat - screen layout, animations and touch handling
 #pragma once
 #include "display.h"
 #include "pet.h"
@@ -32,7 +32,7 @@ class Ui {
   void drawRoomNames(int activeX);
   void trackFeedback(uint32_t now);
   void drawOptions(const char* message = nullptr);
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
   void drawTest(const char* message = nullptr);
   void pressTest(int x, int y);
 #endif
@@ -152,7 +152,7 @@ class Ui {
   void (*_clearDeviceSettings)();
 
   Mode     _mode = Mode::Play;
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
   uint8_t  _testTab = 0, _testOther = 0;
 #endif
   uint32_t _seenRevision = 0;

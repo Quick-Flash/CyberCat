@@ -1,4 +1,4 @@
-// DigiCat - vector art: the cat and small icons. Draws on the screen or a sprite.
+// CyberCat - vector art: the cat and small icons. Draws on the screen or a sprite.
 #pragma once
 #include "pet.h"
 #include "display.h"

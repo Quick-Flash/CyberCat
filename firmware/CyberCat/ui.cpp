@@ -3,7 +3,7 @@
 #include "config.h"
 #include <Preferences.h>
 #include <time.h>
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
 #include <WiFi.h>
 #endif
 
@@ -22,7 +22,7 @@ constexpr int CALIBRATE_ROW_Y = 71;
 constexpr int BACKLIGHT_ROW_Y = 104;
 constexpr int CLOCK_FORMAT_ROW_Y = 137;
 constexpr int CARE_ROW_Y = 170;
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
 constexpr int TEST_ROW_Y = 203;
 constexpr int RESET_ROW_Y = 236;
 #else
@@ -30,7 +30,7 @@ constexpr int RESET_ROW_Y = 203;
 #endif
 constexpr int SETTINGS_ROW_H = 30;
 constexpr int LIGHT_CONTROL_H = 36;
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
 constexpr int TEST_TAB_Y = 41, TEST_CAT_Y = 74, TEST_FIRST_Y = 112, TEST_ROW_GAP = 27, TEST_ROW_H = 24;
 #endif
 constexpr int LIGHT_CONTROL_Y = 45, LIGHT_CONTROL_GAP = 42;
@@ -794,18 +794,18 @@ void Ui::drawOptions(const char* message) {
   const char* labels[] = {"Set up Wi-Fi", "Calibrate touch", "Backlight",
                           _clock12Hour ? "Clock format: AM/PM" : "Clock format: 24-hour",
                           "Care difficulty",
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
                           _pet.testMode() ? "Test controls" : "Start test mode",
 #endif
                           _pet.testMode() ? "Discard test session" : "Reset everything", "Back"};
   const int rows[] = {WIFI_ROW_Y, CALIBRATE_ROW_Y, BACKLIGHT_ROW_Y, CLOCK_FORMAT_ROW_Y, CARE_ROW_Y,
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
                       TEST_ROW_Y,
 #endif
                       RESET_ROW_Y, BACK_ROW_Y};
   _lcd.setFont(&fonts::FreeSansBold9pt7b);
   for (int i = _pet.testMode() ? 4 : 0; i < int(sizeof(rows) / sizeof(rows[0])); ++i) {
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
     if (rows[i] == WIFI_ROW_Y) {
       _lcd.fillRoundRect(14, rows[i], 103, SETTINGS_ROW_H, 8, HEADER_BG);
       _lcd.fillRoundRect(123, rows[i], 103, SETTINGS_ROW_H, 8, HEADER_BG);
@@ -825,7 +825,7 @@ void Ui::drawOptions(const char* message) {
   }
 }
 
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
 void Ui::drawTest(const char* message) {
   _lcd.fillScreen(BG);
   _lcd.setTextDatum(textdatum_t::middle_center);
@@ -3908,7 +3908,7 @@ Ui::Hit Ui::hitTest(int x, int y) const {
   if (_mode == Mode::Options) {
     if (x < 14 || x >= W - 14) return Hit::None;
     if (_pet.testMode() && y < CARE_ROW_Y) return Hit::None;
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
     if (x >= 123 && y >= WIFI_ROW_Y && y < WIFI_ROW_Y + SETTINGS_ROW_H) return Hit::Phone;
 #endif
     if (y >= WIFI_ROW_Y && y < WIFI_ROW_Y + SETTINGS_ROW_H) return Hit::WiFi;
@@ -3916,7 +3916,7 @@ Ui::Hit Ui::hitTest(int x, int y) const {
     if (y >= BACKLIGHT_ROW_Y && y < BACKLIGHT_ROW_Y + SETTINGS_ROW_H) return Hit::Backlight;
     if (y >= CLOCK_FORMAT_ROW_Y && y < CLOCK_FORMAT_ROW_Y + SETTINGS_ROW_H) return Hit::ClockFormat;
     if (y >= CARE_ROW_Y && y < CARE_ROW_Y + SETTINGS_ROW_H) return Hit::Care;
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
     if (y >= TEST_ROW_Y && y < TEST_ROW_Y + SETTINGS_ROW_H) return Hit::Test;
 #endif
     if (y >= RESET_ROW_Y && y < RESET_ROW_Y + SETTINGS_ROW_H) return Hit::Reset;
@@ -4259,7 +4259,7 @@ void Ui::useTool(int x, int y, bool first) {
 }
 
 void Ui::pressMenu(int x, int y) {
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
   if (_mode == Mode::Test) {
     pressTest(x, y);
     return;
@@ -4660,7 +4660,7 @@ void Ui::handleTouch() {
       return;
     }
     if (
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
         _mode == Mode::Test ||
 #endif
         _mode == Mode::Backlight || _mode == Mode::Care || _mode == Mode::Paint || _mode == Mode::Stats || _mode == Mode::Name || _mode == Mode::Shop || _mode == Mode::Rooms || _mode == Mode::Items ||
@@ -4816,7 +4816,7 @@ void Ui::onPress(Hit hit) {
       _mode = Mode::Care;
       drawCare();
       break;
-#if DIGICAT_TEST_BUILD
+#if CYBERCAT_TEST_BUILD
     case Hit::Test:
       if (_pet.beginTest()) {
         _testOther = (_pet.selected() + 1) % _pet.count();
@@ -4847,7 +4847,7 @@ void Ui::onPress(Hit hit) {
       _mode = Mode::Options;
       drawOptions();
       break;
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
     case Hit::Phone: {
       _mode = Mode::Phone;
       _lcd.fillScreen(pal::white);
@@ -4856,8 +4856,8 @@ void Ui::onPress(Hit hit) {
       _lcd.setTextColor(pal::ink);
       if (WiFi.status() == WL_CONNECTED) {
         const String ip = WiFi.localIP().toString();
-        _lcd.drawString("Scan in DigiCat app", W / 2, 24);
-        _lcd.qrcode(String("digicat:") + ip, 30, 44, 180, 2);
+        _lcd.drawString("Scan in CyberCat app", W / 2, 24);
+        _lcd.qrcode(String("cybercat:") + ip, 30, 44, 180, 2);
         _lcd.setTextColor(pal::ink, pal::white);
         _lcd.drawString(ip, W / 2, 244);
       } else {
@@ -4873,7 +4873,7 @@ void Ui::onPress(Hit hit) {
       _configureWiFi();
       _lcd.setBrightness(_brightness);
       _lastTouch = millis();
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
       // Show the pairing code right away so the app can find the board.
       if (WiFi.status() == WL_CONNECTED) {
         onPress(Hit::Phone);

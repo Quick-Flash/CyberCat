@@ -1,4 +1,4 @@
-package dev.digicat.companion;
+package dev.cybercat.companion;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -132,14 +132,14 @@ public class UsageMonitor extends Service {
             account(daily, active, accountedUntil, now, day);
             accountedUntil = now;
             sessionNotified = checkLimits(limits, daily, dailyNotified, active, sessionStart, now, sessionNotified);
-            android.util.Log.d("DigiCatUsage", "active=" + active + " sessionMs=" + (now - sessionStart) + " dailyMs=" + daily.optLong(active));
+            android.util.Log.d("CyberCatUsage", "active=" + active + " sessionMs=" + (now - sessionStart) + " dailyMs=" + daily.optLong(active));
             prefs.edit().putLong("day", day).putLong("cursor", now)
                     .putString("active", active).putLong("sessionStart", sessionStart)
                     .putLong("accountedUntil", accountedUntil)
                     .putBoolean("sessionNotified", sessionNotified)
                     .putString("daily", daily.toString())
                     .putString("dailyNotified", dailyNotified.toString()).apply();
-        } catch (Exception error) { android.util.Log.e("DigiCatUsage", "usage check failed", error); }
+        } catch (Exception error) { android.util.Log.e("CyberCatUsage", "usage check failed", error); }
     }
 
     private boolean checkLimits(JSONObject limits, JSONObject daily, JSONObject dailyNotified, String active,

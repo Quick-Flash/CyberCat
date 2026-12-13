@@ -1,8 +1,8 @@
-#ifdef DIGICAT_MQTT_STATUS
+#ifdef CYBERCAT_MQTT_STATUS
 
 #include "mqtt_status.h"
 #include "pet.h"
-#include "digicat_mqtt_config.h"
+#include "cybercat_mqtt_config.h"
 #include <WiFi.h>
 #include <atomic>
 #include <mqtt_client.h>

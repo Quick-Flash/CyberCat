@@ -1,4 +1,4 @@
-package dev.digicat.companion;
+package dev.cybercat.companion;
 
 import android.Manifest;
 import android.app.Dialog;
@@ -9,7 +9,7 @@ import android.view.SurfaceView;
 import dev.zgui.android.ZguiActivity;
 
 public class CompanionActivity extends ZguiActivity {
-    static { System.loadLibrary("digicat_companion"); }
+    static { System.loadLibrary("cybercat_companion"); }
     public void openLimits() {
         runOnUiThread(() -> new LimitsDialog(this).show());
     }
@@ -31,10 +31,10 @@ public class CompanionActivity extends ZguiActivity {
         catch (Exception error) { return error.getMessage(); }
     }
 
-    private static final String SETUP_SSID = "DigiCat Setup";
-    private static final String SETUP_PASSWORD = "digicat1";
+    private static final String SETUP_SSID = "CyberCat Setup";
+    private static final String SETUP_PASSWORD = "cybercat1";
 
-    // Joins DigiCat's setup hotspot, hands it the home Wi-Fi, then opens the QR scanner.
+    // Joins CyberCat's setup hotspot, hands it the home Wi-Fi, then opens the QR scanner.
     public void setupWifi(String ssid, String password) {
         if (android.os.Build.VERSION.SDK_INT < 29) {
             report("Wi-Fi setup needs Android 10 or later");
@@ -69,20 +69,20 @@ public class CompanionActivity extends ZguiActivity {
                         http.getOutputStream().write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                         int code = http.getResponseCode();
                         http.disconnect();
-                        if (code != 200) error = "DigiCat answered " + code;
+                        if (code != 200) error = "CyberCat answered " + code;
                     } catch (Exception failure) {
-                        error = "Could not reach DigiCat: " + failure.getMessage();
+                        error = "Could not reach CyberCat: " + failure.getMessage();
                     }
                     manager.unregisterNetworkCallback(self);
                     if (error != null) report(error);
                     else {
-                        report("Wi-Fi sent. Scan the code DigiCat shows once it connects.");
+                        report("Wi-Fi sent. Scan the code CyberCat shows once it connects.");
                         scan();
                     }
                 }).start();
             }
             @Override public void onUnavailable() {
-                report("Could not join " + SETUP_SSID + ". On DigiCat, open Options and tap Set up Wi-Fi first.");
+                report("Could not join " + SETUP_SSID + ". On CyberCat, open Options and tap Set up Wi-Fi first.");
             }
         }, 60000);
     }
@@ -144,7 +144,7 @@ public class CompanionActivity extends ZguiActivity {
                         lastFrame = now;
                         String ip = decode(size.width, size.height, frame);
                         if (!ip.isEmpty()) {
-                            report("digicat:" + ip);
+                            report("cybercat:" + ip);
                             dialog.dismiss();
                         }
                     });

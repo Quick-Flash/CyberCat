@@ -1,4 +1,4 @@
-// DigiCat - LovyanGFX setup for the Cheap Yellow Display boards
+// CyberCat - LovyanGFX setup for the Cheap Yellow Display boards
 #pragma once
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
@@ -48,7 +48,7 @@ class LGFX : public lgfx::LGFX_Device {
       cfg.invert           = PANEL_INVERT;
       cfg.rgb_order        = PANEL_RGB_ORDER;
       cfg.dlen_16bit       = false;
-      cfg.bus_shared       = (DIGICAT_BOARD == BOARD_CYD_24R);
+      cfg.bus_shared       = (CYBERCAT_BOARD == BOARD_CYD_24R);
       _panel.config(cfg);
     }
     {
@@ -61,7 +61,7 @@ class LGFX : public lgfx::LGFX_Device {
       _panel.setLight(&_light);
     }
     {
-      // Raw ranges are only a starting point: DigiCat runs a 4-corner
+      // Raw ranges are only a starting point: CyberCat runs a 4-corner
       // calibration on first boot and stores the result in flash.
       auto cfg = _touch.config();
       cfg.x_min           = 300;
@@ -71,7 +71,7 @@ class LGFX : public lgfx::LGFX_Device {
       cfg.pin_int         = 36;
       cfg.offset_rotation = 0;
       cfg.freq            = 1000000;
-#if DIGICAT_BOARD == BOARD_CYD_24R
+#if CYBERCAT_BOARD == BOARD_CYD_24R
       cfg.spi_host   = SPI2_HOST;  // shares the display bus
       cfg.bus_shared = true;
       cfg.pin_sclk   = 14;

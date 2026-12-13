@@ -1,4 +1,4 @@
-#ifdef DIGICAT_LOCAL_STATUS
+#ifdef CYBERCAT_LOCAL_STATUS
 #include "local_status.h"
 #include "pet.h"
 #include "art.h"
@@ -87,7 +87,7 @@ void portrait(const Pet& pet) {
 void beginLocalStatus(const Pet& pet) {
   if (WiFi.status() != WL_CONNECTED) return;
   snprintf(boardId, sizeof(boardId), "%012llx", static_cast<unsigned long long>(ESP.getEfuseMac()));
-  const String hostname = String("digicat-") + boardId;
+  const String hostname = String("cybercat-") + boardId;
   if (MDNS.begin(hostname)) MDNS.addService("http", "tcp", 80);
   currentPet = &pet;
   server.on("/status", HTTP_GET, [] { status(*currentPet); });

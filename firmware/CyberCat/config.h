@@ -1,36 +1,36 @@
-// DigiCat - build configuration
+// CyberCat - build configuration
 // Everything you may want to tweak lives here. No library files need editing.
 #pragma once
 #include <Arduino.h>
 
-// Enable with -DDIGICAT_TEST_BUILD=1 for a firmware build with test controls.
-#ifndef DIGICAT_TEST_BUILD
-#define DIGICAT_TEST_BUILD 0
+// Enable with -DCYBERCAT_TEST_BUILD=1 for a firmware build with test controls.
+#ifndef CYBERCAT_TEST_BUILD
+#define CYBERCAT_TEST_BUILD 0
 #endif
 
-#if DIGICAT_TEST_BUILD
-#define DIGICAT_VERSION "3.0.0-test"
+#if CYBERCAT_TEST_BUILD
+#define CYBERCAT_VERSION "3.0.0-test"
 #else
-#define DIGICAT_VERSION "3.0.0"
+#define CYBERCAT_VERSION "3.0.0"
 #endif
 
 constexpr char ROOM_TIMEZONE[] = "MST7MDT,M3.2.0,M11.1.0";
 
 // ---------------------------------------------------------------------------
-// Board selection (can also be passed from the build: -DDIGICAT_BOARD=2)
+// Board selection (can also be passed from the build: -DCYBERCAT_BOARD=2)
 // ---------------------------------------------------------------------------
 #define BOARD_CYD_24R 1  // ESP32-2432S024R  (2.4", resistive touch on the display SPI bus)
 #define BOARD_CYD_28R 2  // ESP32-2432S028R  (2.8", resistive touch on its own pins)
 #define BOARD_E32R24P 3  // LCDWiki 2.4" ESP32-32E, sold by Hosyond
 
-#ifndef DIGICAT_BOARD
-#define DIGICAT_BOARD BOARD_CYD_24R
+#ifndef CYBERCAT_BOARD
+#define CYBERCAT_BOARD BOARD_CYD_24R
 #endif
 
 // ---------------------------------------------------------------------------
 // Panel tuning. If colours look wrong (blue cat, negative image) flip these.
 // ---------------------------------------------------------------------------
-#if DIGICAT_BOARD == BOARD_CYD_24R
+#if CYBERCAT_BOARD == BOARD_CYD_24R
   // The 2.4" CYD boards ship with either an ST7789 or an ILI9341 controller.
   #ifndef PANEL_IS_ILI9341
   #define PANEL_IS_ILI9341 0
@@ -39,7 +39,7 @@ constexpr char ROOM_TIMEZONE[] = "MST7MDT,M3.2.0,M11.1.0";
   #define PANEL_RGB_ORDER  false
   #define PIN_BACKLIGHT    27
   #define SCREEN_ROTATION  2      // portrait, USB-C at the top (matches the case)
-#elif DIGICAT_BOARD == BOARD_E32R24P
+#elif CYBERCAT_BOARD == BOARD_E32R24P
   #define PANEL_IS_ILI9341 0
   #define PANEL_INVERT     true
   #define PANEL_RGB_ORDER  false
@@ -55,7 +55,7 @@ constexpr char ROOM_TIMEZONE[] = "MST7MDT,M3.2.0,M11.1.0";
 
 // On-board RGB LED (active low). Blinks red when the cat needs you.
 #define USE_RGB_LED 1
-#if DIGICAT_BOARD == BOARD_E32R24P
+#if CYBERCAT_BOARD == BOARD_E32R24P
 #define PIN_LED_R   22
 #else
 #define PIN_LED_R   4
@@ -64,8 +64,8 @@ constexpr char ROOM_TIMEZONE[] = "MST7MDT,M3.2.0,M11.1.0";
 #define PIN_LED_B   17
 
 // Wi-Fi setup hotspot. Fixed so the companion app can join it without typing.
-#define SETUP_WIFI_SSID     "DigiCat Setup"
-#define SETUP_WIFI_PASSWORD "digicat1"
+#define SETUP_WIFI_SSID     "CyberCat Setup"
+#define SETUP_WIFI_PASSWORD "cybercat1"
 
 // ---------------------------------------------------------------------------
 // Backlight (0-255)
