@@ -3,6 +3,9 @@
 #include "config.h"
 #include <Preferences.h>
 #include <time.h>
+#ifdef DIGICAT_LOCAL_STATUS
+#include <WiFi.h>
+#endif
 
 namespace {
 
@@ -43,6 +46,7 @@ constexpr int WINDOW_Y = 35 + ROOM_GROUND_SHIFT * 3 / 4;
 constexpr int WINDOW_W = 58, WINDOW_H = 48;
 constexpr int WALL_LIGHT_Y = 75;
 constexpr float BRIGHT_WISH_MAX = 0.35f, DARK_WISH_MIN = 0.70f;
+constexpr float CAT_NIGHT_SHADE = 0.5f;  // cats darken half as much as the room
 constexpr int BTN_Y = 268;
 constexpr int BTN_H = 46;
 constexpr int BTN_W = 72;
@@ -321,20 +325,7 @@ void colorCat(CatPose& pose, Coat coat, CatFeatures features) {
     Marks markings;
     BellyType naturalBelly;
   };
-  constexpr Appearance looks[] = {
-    {pal::furOk, pal::stripeOk, pal::eye, rgb(255, 220, 170), Marks::Tabby, BellyType::Bib},
-    {rgb(158, 143, 190), rgb(103, 85, 139), rgb(246, 194, 79), rgb(187, 174, 214), Marks::Solid, BellyType::Solid},
-    {rgb(151, 174, 179), rgb(74, 96, 110), rgb(123, 217, 181), rgb(206, 223, 224), Marks::Solid, BellyType::Bib},
-    {rgb(247, 221, 163), rgb(170, 132, 86), rgb(117, 183, 229), rgb(200, 159, 110), Marks::Tabby, BellyType::Spotted},
-    {rgb(56, 54, 68), rgb(79, 73, 88), rgb(143, 213, 108), pal::paper, Marks::Tuxedo, BellyType::Bib},
-    {rgb(246, 225, 200), rgb(215, 119, 55), rgb(209, 178, 84), rgb(204, 128, 86), Marks::Calico, BellyType::Spotted},
-    {rgb(221, 190, 146), rgb(87, 62, 65), rgb(106, 191, 246), rgb(242, 216, 180), Marks::Point, BellyType::Bib},
-    {rgb(54, 56, 70), rgb(84, 83, 101), rgb(238, 164, 82), rgb(115, 112, 128), Marks::Solid, BellyType::Solid},
-    {rgb(246, 246, 239), rgb(202, 208, 220), rgb(100, 181, 228), rgb(196, 211, 217), Marks::Solid, BellyType::Solid},
-    {rgb(142, 93, 72), rgb(77, 48, 48), rgb(172, 213, 98), rgb(209, 159, 123), Marks::Solid, BellyType::Bib},
-    {rgb(196, 199, 205), rgb(79, 88, 102), rgb(130, 207, 155), rgb(128, 137, 157), Marks::Tabby, BellyType::Spotted},
-    {rgb(95, 126, 162), rgb(58, 76, 116), rgb(234, 188, 95), rgb(156, 184, 204), Marks::Solid, BellyType::Bib},
-  };
+#include "cat_looks.h"
   static_assert(sizeof(looks) / sizeof(*looks) == static_cast<int>(Coat::Count), "Each coat needs artwork");
   const auto& look = looks[static_cast<uint8_t>(coat)];
   pose.fur = look.fur;
@@ -344,7 +335,6 @@ void colorCat(CatPose& pose, Coat coat, CatFeatures features) {
   pose.belly = look.belly;
   pose.bellyType = features.belly == BellyType::Natural ? look.naturalBelly : features.belly;
   pose.ears = features.ears;
-  constexpr float heads[] = {33, 28, 36, 36}, widths[] = {28, 23, 34, 37}, heights[] = {24, 25, 25, 28};
   const auto body = static_cast<uint8_t>(features.body);
   pose.headWidth = heads[body];
   pose.torsoWidth = widths[body];
@@ -529,6 +519,15 @@ const char* stageName(Stage s) {
 }
 
 }  // namespace
+
+void renderCatPortrait(lgfx::LovyanGFX& target, const Pet& pet, uint8_t cat) {
+  CatPose pose;
+  pose.scale = catScale(pet.stage(cat));
+  colorCat(pose, pet.coat(cat), pet.features(cat));
+  pose.outfit = static_cast<uint8_t>(pet.outfit(cat));
+  pose.eyes = pet.sleeping(cat) ? CatPose::Eyes::Closed : CatPose::Eyes::Open;
+  drawCatPose(target, 45, 86, pose, pet.sleeping(cat) ? 1.0f : 0.0f, 0, 0, 1, 0);
+}
 
 void Ui::begin() {
   Preferences prefs;
@@ -806,6 +805,15 @@ void Ui::drawOptions(const char* message) {
                       RESET_ROW_Y, BACK_ROW_Y};
   _lcd.setFont(&fonts::FreeSansBold9pt7b);
   for (int i = _pet.testMode() ? 4 : 0; i < int(sizeof(rows) / sizeof(rows[0])); ++i) {
+#ifdef DIGICAT_LOCAL_STATUS
+    if (rows[i] == WIFI_ROW_Y) {
+      _lcd.fillRoundRect(14, rows[i], 103, SETTINGS_ROW_H, 8, HEADER_BG);
+      _lcd.fillRoundRect(123, rows[i], 103, SETTINGS_ROW_H, 8, HEADER_BG);
+      _lcd.drawString("Wi-Fi setup", 65, rows[i] + SETTINGS_ROW_H / 2);
+      _lcd.drawString("Phone QR", 174, rows[i] + SETTINGS_ROW_H / 2);
+      continue;
+    }
+#endif
     _lcd.fillRoundRect(14, rows[i], W - 28, SETTINGS_ROW_H, 8, rows[i] == RESET_ROW_Y ? rgb(151, 61, 77) : HEADER_BG);
     _lcd.drawString(labels[i], W / 2, rows[i] + SETTINGS_ROW_H / 2);
   }
@@ -2037,6 +2045,10 @@ void Ui::renderStage() {
   const float t = animation().kind == Reaction::None ? 0 : float(now - animation().at) / animation().duration;  // 0..1
 
   const bool asleep = _pet.sleeping();
+  const bool meal = !asleep && animation().kind == Reaction::Eat;
+  const uint32_t mealAge = meal ? now - animation().at : 0;
+  const bool mealApproach = meal && mealAge < animation().approach;
+  const int mealDirection = animation().bowlX > animation().mealFrom ? 1 : -1;
   const bool laserVisible = _laserHeld;
   const uint32_t elapsed = min(now - _roomFrame, uint32_t(150));
   _roomFrame = now;
@@ -2113,7 +2125,15 @@ void Ui::renderStage() {
                  (!_touching || laserVisible) && fabsf(_catX - _walkTarget) >= 0.5f;
   const float walkStep = elapsed / 450.0f;
   _walkBlend = constrain(_walkBlend + (walking ? walkStep : -walkStep), 0.0f, 1.0f);
-  if (walking) {
+  if (meal) {
+    const int stop = animation().bowlX - mealDirection * lroundf(32 * catScale(_pet.stage()));
+    const float progress = mealApproach ? float(mealAge) / animation().approach : 1.0f;
+    _catX = animation().mealFrom + (stop - animation().mealFrom) * ease(progress);
+    _walkTarget = lroundf(_catX);
+    _walkDirection = mealDirection;
+    _walkPhase = fabsf(_catX - animation().mealFrom) * 0.31f;
+    _walkBlend = mealApproach ? min(1.0f, min(progress, 1 - progress) * 6) : 0;
+  } else if (walking) {
     _walkDirection = _walkTarget > _catX ? 1 : -1;
     const float remaining = fabsf(_catX - _walkTarget);
     const float distance = fabsf(_walkTarget - _walkStart);
@@ -2147,8 +2167,10 @@ void Ui::renderStage() {
   const float lightDelta = elapsed / 4500.0f;
   _darkness += constrain(daylightDarkness(asleep) - _darkness, -lightDelta, lightDelta);
   drawRoom(_darkness);
+  const float catDark = roomDarkness(_darkness, _shadePosition) * CAT_NIGHT_SHADE;
 
   CatPose pose;
+  pose.dark = catDark;
   pose.scale = catScale(_pet.stage()) * (1 - 0.23f * _perchHeight / PERCH_HEIGHT);
   colorCat(pose, _pet.coat(_pet.selected()), _pet.features(_pet.selected()));
   pose.outfit = static_cast<uint8_t>(_pet.outfit(_pet.selected()));
@@ -2199,12 +2221,18 @@ void Ui::renderStage() {
 
   switch (animation().kind) {
     case Reaction::Eat: {
-      int fill = 3 - int(t * 3.99f);
-      const int bowlX = catX < 90 ? catX + 58 : catX - 58;
-      drawBowl(_stage, bowlX, ROOM_FLOOR_Y + 2, fill);
-      pose.look = bowlX < catX ? -3 : 3;
-      pose.eyes = t > 0.8f ? CatPose::Eyes::Happy : CatPose::Eyes::Open;
-      pose.mouth = ((now / 180) % 2 && t < 0.8f) ? CatPose::Mouth::Open : CatPose::Mouth::Smile;
+      if (asleep) break;
+      const uint32_t chewAge = mealApproach ? 0 : mealAge - animation().approach;
+      const float chew = float(chewAge) / animLength(Reaction::Eat);
+      drawBowl(_stage, animation().bowlX, ROOM_FLOOR_Y + 2, max(0, 3 - int(chew * 4)));
+      pose.look = 3 * mealDirection;
+      if (!mealApproach) {
+        const float lean = min(1.0f, min(chew, 1 - chew) * 9);
+        const float nibble = (1 + cosf(chewAge * 0.024f)) * 0.5f;
+        pose.eating = mealDirection * lean * (0.86f + 0.14f * nibble);
+        pose.eyes = CatPose::Eyes::Happy;
+        pose.mouth = nibble > 0.55f ? CatPose::Mouth::Open : CatPose::Mouth::Neutral;
+      }
       break;
     }
     case Reaction::Purr:
@@ -2272,6 +2300,7 @@ void Ui::renderStage() {
     const float otherHeight = _otherPerchGoal ? PERCH_HEIGHT * ease(constrain(1 - fabsf(_otherX - perchX()) / 32.0f, 0.0f, 1.0f)) : 0;
     _otherPerchHeight += constrain(otherHeight - _otherPerchHeight, -heightStep, heightStep);
     CatPose companion;
+    companion.dark = catDark;
     companion.scale = catScale(_pet.stage(other)) * (1 - 0.25f * _otherPerchHeight / PERCH_HEIGHT);
     colorCat(companion, _pet.coat(other), _pet.features(other));
     companion.outfit = static_cast<uint8_t>(_pet.outfit(other));
@@ -2328,7 +2357,7 @@ void Ui::renderStage() {
     }
   }
   drawCatPose(_stage, catX, catFloor - socialJump - lroundf(roomPounce.lift * laserPounce().lift), pose,
-              ease(_settle), _sleepRoll, visitingAction ? socialApproach : ease(_walkBlend) * (1 - _settle),
+              ease(_settle), _sleepRoll, meal ? 1.0f : visitingAction ? socialApproach : ease(_walkBlend) * (1 - _settle),
               scratching ? -postSide : visitingAction ? _socialDirection : laserPounce().active() ? pounceDirection : _walkDirection,
               visitingAction ? socialTime * 0.009f : _walkPhase,
               visitingAction ? max(0.0f, socialBeat) * 0.55f : roomPounce.reach,
@@ -2794,12 +2823,14 @@ void Ui::drawGames() {
 }
 
 void Ui::startGame(Mode game, uint32_t now) {
+  _pet.startGame(_pet.selected());
   _mode = game;
   _downHit = Hit::None;
   _pressedBtn = -1;
   if (game == Mode::YarnRally || game == Mode::TreatTeam) {
     const int partner = _pet.partner(_pet.selected());
     const uint8_t other = partner >= 0 ? partner : (_pet.selected() + 1) % _pet.count();
+    _pet.startGame(other);
     _lcd.fillScreen(BG);
     drawHeader(true);
     drawStats(true);
@@ -3873,9 +3904,13 @@ void Ui::drawBugHunt(uint32_t now) {
 // --------------------------------------------------------------------------
 
 Ui::Hit Ui::hitTest(int x, int y) const {
+  if (_mode == Mode::Phone) return y >= BACK_ROW_Y ? Hit::No : Hit::None;
   if (_mode == Mode::Options) {
     if (x < 14 || x >= W - 14) return Hit::None;
     if (_pet.testMode() && y < CARE_ROW_Y) return Hit::None;
+#ifdef DIGICAT_LOCAL_STATUS
+    if (x >= 123 && y >= WIFI_ROW_Y && y < WIFI_ROW_Y + SETTINGS_ROW_H) return Hit::Phone;
+#endif
     if (y >= WIFI_ROW_Y && y < WIFI_ROW_Y + SETTINGS_ROW_H) return Hit::WiFi;
     if (y >= CALIBRATE_ROW_Y && y < CALIBRATE_ROW_Y + SETTINGS_ROW_H) return Hit::Calibrate;
     if (y >= BACKLIGHT_ROW_Y && y < BACKLIGHT_ROW_Y + SETTINGS_ROW_H) return Hit::Backlight;
@@ -4812,10 +4847,39 @@ void Ui::onPress(Hit hit) {
       _mode = Mode::Options;
       drawOptions();
       break;
+#ifdef DIGICAT_LOCAL_STATUS
+    case Hit::Phone: {
+      _mode = Mode::Phone;
+      _lcd.fillScreen(pal::white);
+      _lcd.setFont(&fonts::FreeSansBold9pt7b);
+      _lcd.setTextDatum(textdatum_t::middle_center);
+      _lcd.setTextColor(pal::ink);
+      if (WiFi.status() == WL_CONNECTED) {
+        const String ip = WiFi.localIP().toString();
+        _lcd.drawString("Scan in DigiCat app", W / 2, 24);
+        _lcd.qrcode(String("digicat:") + ip, 30, 44, 180, 2);
+        _lcd.setTextColor(pal::ink, pal::white);
+        _lcd.drawString(ip, W / 2, 244);
+      } else {
+        _lcd.drawString("Connect to Wi-Fi first", W / 2, 145);
+      }
+      _lcd.fillRoundRect(14, BACK_ROW_Y, W - 28, 44, 8, HEADER_BG);
+      _lcd.setTextColor(pal::white);
+      _lcd.drawString("Back", W / 2, BACK_ROW_Y + 22);
+      break;
+    }
+#endif
     case Hit::WiFi:
       _configureWiFi();
       _lcd.setBrightness(_brightness);
       _lastTouch = millis();
+#ifdef DIGICAT_LOCAL_STATUS
+      // Show the pairing code right away so the app can find the board.
+      if (WiFi.status() == WL_CONNECTED) {
+        onPress(Hit::Phone);
+        break;
+      }
+#endif
       drawOptions();
       break;
     case Hit::Calibrate:
@@ -4867,6 +4931,15 @@ void Ui::react(Reaction r) {
   animation().kind = r;
   animation().at = millis();
   animation().duration = animLength(r);
+  if (r == Reaction::Eat) {
+    _perchGoal = false;
+    _social = Social::None;
+    laserPounce().duration = 0;
+    animation().mealFrom = _catX;
+    animation().bowlX = _catX < W / 2 ? W - 52 : 52;
+    animation().approach = 350 + uint32_t(fabsf(_catX - animation().bowlX) * 12);
+    animation().duration += animation().approach;
+  }
 }
 
 // --------------------------------------------------------------------------

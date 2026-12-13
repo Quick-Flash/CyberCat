@@ -41,6 +41,7 @@ struct CatPose {
   float headWidth = 33, torsoWidth = 28, torsoHeight = 24, eyeWidth = 7, eyeHeight = 9;
   bool fluffy = false;
   Eyes     eyes    = Eyes::Open;
+  float    eating = 0;  // signed lean toward the bowl
   Mouth    mouth   = Mouth::Smile;
   int8_t   look    = 0;      // pupil offset, -3..3 px
   float    tail    = 0;      // tail sway, -1..1
@@ -48,6 +49,7 @@ struct CatPose {
   bool     blush   = false;
   uint8_t  outfit  = 0;
   float scratch = 0, scratchPhase = 0, scratchTarget = 0;
+  float    dark = 0;     // 0..1 blend toward night blue
 };
 
 // (cx, floorY) is the point between the front paws, on the floor

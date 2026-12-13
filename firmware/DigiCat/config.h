@@ -63,6 +63,10 @@ constexpr char ROOM_TIMEZONE[] = "MST7MDT,M3.2.0,M11.1.0";
 #define PIN_LED_G   16
 #define PIN_LED_B   17
 
+// Wi-Fi setup hotspot. Fixed so the companion app can join it without typing.
+#define SETUP_WIFI_SSID     "DigiCat Setup"
+#define SETUP_WIFI_PASSWORD "digicat1"
+
 // ---------------------------------------------------------------------------
 // Backlight (0-255)
 // ---------------------------------------------------------------------------

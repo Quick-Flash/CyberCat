@@ -1,0 +1,322 @@
+{
+  "coats": [
+    {
+      "name": "ginger",
+      "fur": [
+        247,
+        160,
+        70
+      ],
+      "stripe": [
+        205,
+        110,
+        40
+      ],
+      "eyes": [
+        120,
+        200,
+        90
+      ],
+      "belly": [
+        255,
+        220,
+        170
+      ],
+      "markings": "tabby",
+      "natural_belly": "bib"
+    },
+    {
+      "name": "lilac",
+      "fur": [
+        158,
+        143,
+        190
+      ],
+      "stripe": [
+        103,
+        85,
+        139
+      ],
+      "eyes": [
+        246,
+        194,
+        79
+      ],
+      "belly": [
+        187,
+        174,
+        214
+      ],
+      "markings": "solid",
+      "natural_belly": "solid"
+    },
+    {
+      "name": "gray",
+      "fur": [
+        151,
+        174,
+        179
+      ],
+      "stripe": [
+        74,
+        96,
+        110
+      ],
+      "eyes": [
+        123,
+        217,
+        181
+      ],
+      "belly": [
+        206,
+        223,
+        224
+      ],
+      "markings": "solid",
+      "natural_belly": "bib"
+    },
+    {
+      "name": "cream",
+      "fur": [
+        247,
+        221,
+        163
+      ],
+      "stripe": [
+        170,
+        132,
+        86
+      ],
+      "eyes": [
+        117,
+        183,
+        229
+      ],
+      "belly": [
+        200,
+        159,
+        110
+      ],
+      "markings": "tabby",
+      "natural_belly": "spotted"
+    },
+    {
+      "name": "tuxedo",
+      "fur": [
+        56,
+        54,
+        68
+      ],
+      "stripe": [
+        79,
+        73,
+        88
+      ],
+      "eyes": [
+        143,
+        213,
+        108
+      ],
+      "belly": [
+        255,
+        248,
+        238
+      ],
+      "markings": "tuxedo",
+      "natural_belly": "bib"
+    },
+    {
+      "name": "calico",
+      "fur": [
+        246,
+        225,
+        200
+      ],
+      "stripe": [
+        215,
+        119,
+        55
+      ],
+      "eyes": [
+        209,
+        178,
+        84
+      ],
+      "belly": [
+        204,
+        128,
+        86
+      ],
+      "markings": "calico",
+      "natural_belly": "spotted"
+    },
+    {
+      "name": "seal-point",
+      "fur": [
+        221,
+        190,
+        146
+      ],
+      "stripe": [
+        87,
+        62,
+        65
+      ],
+      "eyes": [
+        106,
+        191,
+        246
+      ],
+      "belly": [
+        242,
+        216,
+        180
+      ],
+      "markings": "point",
+      "natural_belly": "bib"
+    },
+    {
+      "name": "black",
+      "fur": [
+        54,
+        56,
+        70
+      ],
+      "stripe": [
+        84,
+        83,
+        101
+      ],
+      "eyes": [
+        238,
+        164,
+        82
+      ],
+      "belly": [
+        115,
+        112,
+        128
+      ],
+      "markings": "solid",
+      "natural_belly": "solid"
+    },
+    {
+      "name": "snow",
+      "fur": [
+        246,
+        246,
+        239
+      ],
+      "stripe": [
+        202,
+        208,
+        220
+      ],
+      "eyes": [
+        100,
+        181,
+        228
+      ],
+      "belly": [
+        196,
+        211,
+        217
+      ],
+      "markings": "solid",
+      "natural_belly": "solid"
+    },
+    {
+      "name": "chocolate",
+      "fur": [
+        142,
+        93,
+        72
+      ],
+      "stripe": [
+        77,
+        48,
+        48
+      ],
+      "eyes": [
+        172,
+        213,
+        98
+      ],
+      "belly": [
+        209,
+        159,
+        123
+      ],
+      "markings": "solid",
+      "natural_belly": "bib"
+    },
+    {
+      "name": "silver",
+      "fur": [
+        196,
+        199,
+        205
+      ],
+      "stripe": [
+        79,
+        88,
+        102
+      ],
+      "eyes": [
+        130,
+        207,
+        155
+      ],
+      "belly": [
+        128,
+        137,
+        157
+      ],
+      "markings": "tabby",
+      "natural_belly": "spotted"
+    },
+    {
+      "name": "blue",
+      "fur": [
+        95,
+        126,
+        162
+      ],
+      "stripe": [
+        58,
+        76,
+        116
+      ],
+      "eyes": [
+        234,
+        188,
+        95
+      ],
+      "belly": [
+        156,
+        184,
+        204
+      ],
+      "markings": "solid",
+      "natural_belly": "bib"
+    }
+  ],
+  "body_heads": [
+    33,
+    28,
+    36,
+    36
+  ],
+  "body_widths": [
+    28,
+    23,
+    34,
+    37
+  ],
+  "body_heights": [
+    24,
+    25,
+    25,
+    28
+  ]
+}

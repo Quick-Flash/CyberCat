@@ -8,23 +8,32 @@ struct Painter {
   lgfx::LovyanGFX& g;
   int cx, fy;
   float s;
+  float dark;  // 0..1 blend toward night blue
 
+  // Blend toward night blue, rgb(38, 42, 86).
+  uint16_t tone(uint16_t c) const {
+    if (dark <= 0) return c;
+    const int r = lroundf((c >> 11) * (1 - dark) + 4 * dark);
+    const int gr = lroundf(((c >> 5) & 63) * (1 - dark) + 10 * dark);
+    const int b = lroundf((c & 31) * (1 - dark) + 10 * dark);
+    return (r << 11) | (gr << 5) | b;
+  }
   int X(float dx) const { return cx + int(lroundf(dx * s)); }
   int Y(float dy) const { return fy + int(lroundf(dy * s)); }
   int R(float r) const { return max(1, int(lroundf(r * s))); }
 
-  void ellipse(float x, float y, float rx, float ry, uint16_t c) { g.fillEllipse(X(x), Y(y), R(rx), R(ry), c); }
-  void circle(float x, float y, float r, uint16_t c) { g.fillCircle(X(x), Y(y), R(r), c); }
+  void ellipse(float x, float y, float rx, float ry, uint16_t c) { g.fillEllipse(X(x), Y(y), R(rx), R(ry), tone(c)); }
+  void circle(float x, float y, float r, uint16_t c) { g.fillCircle(X(x), Y(y), R(r), tone(c)); }
   void tri(float x0, float y0, float x1, float y1, float x2, float y2, uint16_t c) {
-    g.fillTriangle(X(x0), Y(y0), X(x1), Y(y1), X(x2), Y(y2), c);
+    g.fillTriangle(X(x0), Y(y0), X(x1), Y(y1), X(x2), Y(y2), tone(c));
   }
   void line(float x0, float y0, float x1, float y1, float w, uint16_t c) {
-    g.drawWideLine(X(x0), Y(y0), X(x1), Y(y1), max(0.5f, w * s), c);
+    g.drawWideLine(X(x0), Y(y0), X(x1), Y(y1), max(0.5f, w * s), tone(c));
   }
   // Arc stroke; angles in degrees, 0 = right, clockwise
   void arc(float x, float y, float r, float w, float a0, float a1, uint16_t c) {
     int rr = R(r);
-    g.fillArc(X(x), Y(y), rr, max(0, rr - max(1, int(w * s + 0.5f))), a0, a1, c);
+    g.fillArc(X(x), Y(y), rr, max(0, rr - max(1, int(w * s + 0.5f))), a0, a1, tone(c));
   }
 };
 
@@ -164,7 +173,7 @@ void drawCatSitting(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose)
 
 void drawCatPose(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose,
                  float settle, float roll, float walk, int direction, float phase, float reach, bool reachUp) {
-  Painter p{g, cx, floorY, pose.scale};
+  Painter p{g, cx, floorY, pose.scale, pose.dark};
   const float stretch = settle * roll;
   const float breath = pose.breathe * 0.5f;
   const float d = direction;
@@ -274,10 +283,10 @@ void drawCatPose(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose,
   if (settle >= 0.65f) face.mouth = CatPose::Mouth::Neutral;
   face.look = lroundf(face.look * (1 - walk) + 3 * direction * walk);
   const float headScale = 1 - 0.30f * settle;
-  const float headX = -24 * settle - 9 * stretch + d * (14 * walk + (reachUp ? 3 : 10) * extension) + scratchSide * 10 * scratch;
-  Painter head{g, p.X(headX), floorY, pose.scale * headScale};
+  const float headX = -24 * settle - 9 * stretch + d * (14 * walk + (reachUp ? 3 : 10) * extension) + scratchSide * 10 * scratch + 23 * pose.eating;
+  Painter head{g, p.X(headX), floorY, pose.scale * headScale, pose.dark};
   const float headY = (-60 + pose.breathe * 0.3f + 38 * settle + 4 * stretch + 4 * walk - bob + 13 * crouch
-                       - (reachUp ? 8 * extension : 0) - 12 * scratch) / headScale;
+                       - (reachUp ? 8 * extension : 0) - 12 * scratch + 26 * fabsf(pose.eating)) / headScale;
   drawCatHead(head, headY, face);
   if (scratch > 0) {
     for (int paw : {-1, 1}) {
@@ -331,7 +340,7 @@ void drawCatPose(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose,
 }
 
 void drawHuntBug(lgfx::LovyanGFX& g, int x, int y, int direction, bool bee, float size, uint32_t now) {
-  Painter p{g, x, y, size};
+  Painter p{g, x, y, size, 0};
   const int d = direction;
   const int gait = (now / 105) % 2 ? 2 : -2;
   const uint16_t outline = rgb(57, 32, 34);

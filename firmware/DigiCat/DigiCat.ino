@@ -19,6 +19,12 @@
 #include "art.h"
 #include "pet.h"
 #include "ui.h"
+#ifdef DIGICAT_MQTT_STATUS
+#include "mqtt_status.h"
+#endif
+#ifdef DIGICAT_LOCAL_STATUS
+#include "local_status.h"
+#endif
 
 LGFX lcd;
 Pet pet;
@@ -73,16 +79,14 @@ static void setupWiFi(bool configure) {
     return;
   }
 
-  char password[9];
-  snprintf(password, sizeof(password), "%08lx", (unsigned long)esp_random());
   lcd.fillScreen(pal::paper);
   lcd.setFont(&fonts::Font2);
   lcd.setTextDatum(textdatum_t::middle_center);
   lcd.setTextColor(pal::ink);
-  lcd.drawString("Join Wi-Fi: DigiCat Setup", lcd.width() / 2, 112);
-  lcd.drawString("Password:", lcd.width() / 2, 146);
-  lcd.drawString(password, lcd.width() / 2, 166);
-  lcd.drawString("Open 192.168.4.1", lcd.width() / 2, 200);
+  lcd.drawString("Set up in the DigiCat app", lcd.width() / 2, 96);
+  lcd.drawString("or join Wi-Fi: " SETUP_WIFI_SSID, lcd.width() / 2, 130);
+  lcd.drawString("Password: " SETUP_WIFI_PASSWORD, lcd.width() / 2, 156);
+  lcd.drawString("Open 192.168.4.1", lcd.width() / 2, 196);
   lcd.setBrightness(BRIGHTNESS_ACTIVE);
   const int cancelY = 250;
   lcd.fillRoundRect(14, cancelY, lcd.width() - 28, 48, 8, pal::red);
@@ -94,7 +98,7 @@ static void setupWiFi(bool configure) {
   portal.setConfigPortalBlocking(false);
   portal.setSaveConnectTimeout(5);
   portal.setConnectTimeout(20);
-  portal.startConfigPortal("DigiCat Setup", password);
+  portal.startConfigPortal(SETUP_WIFI_SSID, SETUP_WIFI_PASSWORD);
   bool released = false;
   const uint32_t started = millis();
   while (portal.getConfigPortalActive() && millis() - started < 180000) {
@@ -137,7 +141,12 @@ static void updateClock() {
       if (length < sizeof(line)) line[length++] = c;
       continue;
     }
-    if (length == 1 && line[0] == '?') ui.logIdleStatus();
+    if (length == 1 && line[0] == '?') {
+      ui.logIdleStatus();
+#ifdef DIGICAT_MQTT_STATUS
+      logMqttStatus(pet);
+#endif
+    }
     if (length == 11 && line[0] == 'T') {
       line[11] = '\0';
       char* end;
@@ -227,12 +236,21 @@ void setup() {
 
   pet.begin();
   ui.begin();
+#ifdef DIGICAT_LOCAL_STATUS
+  beginLocalStatus(pet);
+#endif
 }
 
 void loop() {
   updateNetworkClock();
   updateClock();
   pet.update();
+#ifdef DIGICAT_LOCAL_STATUS
+  updateLocalStatus(pet);
+#endif
+#ifdef DIGICAT_MQTT_STATUS
+  updateMqttStatus(pet);
+#endif
   ui.update();
   pet.saveIfDue();
   delay(2);  // let the idle task breathe

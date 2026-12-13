@@ -74,9 +74,15 @@ void Pet::begin() {
   const bool fromV11 = size == sizeof(previousV11) && prefs.getBytes("house", &previousV11, size) == size &&
                        previousV11.version == 11 && previousV11.count >= 1 &&
                        previousV11.count <= MAX_CATS && previousV11.selected < previousV11.count;
+  LegacyV12 previousV12{};
+  const bool fromV12 = size == sizeof(previousV12) && prefs.getBytes("house", &previousV12, size) == size &&
+                       previousV12.version == 12 && previousV12.count >= 1 &&
+                       previousV12.count <= MAX_CATS && previousV12.selected < previousV12.count;
   const bool loaded = size == sizeof(Household) && prefs.getBytes("house", &_house, size) == size &&
                       _house.version == HOUSE_VERSION && count() >= 1 && count() <= MAX_CATS && selected() < count();
-  if (fromV11) {
+  if (fromV12) {
+    static_cast<LegacyV12&>(_house) = previousV12;
+  } else if (fromV11) {
     static_cast<LegacyV11&>(_house) = previousV11;
   } else if (fromV10) {
     static_cast<LegacyV10&>(_house) = previousV10;
@@ -131,7 +137,7 @@ void Pet::begin() {
   }
   if (!loaded) {
     _house.version = HOUSE_VERSION;
-    if (!fromV11 && !fromV10 && !fromV9 && !fromV8 && (!oldHouse || previous.version == 6)) {
+    if (!fromV12 && !fromV11 && !fromV10 && !fromV9 && !fromV8 && (!oldHouse || previous.version == 6)) {
       // Preserve growth stages from saves made before the two-week schedule.
       for (uint8_t i = 0; i < count(); ++i) {
         uint32_t& age = _house.cats[i].ageMinutes;
@@ -139,16 +145,19 @@ void Pet::begin() {
         else if (age >= 60 && age < 360) age = AGE_YOUNG_MIN + (age - 60) * (AGE_ADULT_MIN - AGE_YOUNG_MIN) / 300;
       }
     }
-    for (uint8_t room = 0; !fromV11 && !fromV10 && !fromV9 && room < count(); ++room) {
+    for (uint8_t room = 0; !fromV12 && !fromV11 && !fromV10 && !fromV9 && room < count(); ++room) {
       _house.decor[room] |= STARTER_DECOR;
       _house.placedDecor[room] |= STARTER_DECOR;
       _house.roomColors[room] = room ? 1 : 0;
     }
-    if (!fromV11 && !fromV10) {
+    if (!fromV12 && !fromV11 && !fromV10) {
       initDrawers();
       inferLitters();
     }
-    for (uint8_t cat = 0; cat < count(); ++cat) _house.features[cat] = defaultFeatures(coat(cat));
+    for (uint8_t cat = 0; cat < count(); ++cat) {
+      if (!fromV12) _house.features[cat] = defaultFeatures(coat(cat));
+      _house.catIds[cat] = _house.nextCatId++;
+    }
     save();
   }
   for (auto& name : _house.names) name[NAME_CAPACITY - 1] = '\0';
@@ -161,6 +170,7 @@ bool Pet::reset() {
   const Household previous = _house;
   _house = Household{};
   _house.cats[0] = kitten();
+  _house.catIds[0] = _house.nextCatId++;
   _house.decor[0] = _house.placedDecor[0] = STARTER_DECOR;
   initDrawers();
   strlcpy(_house.names[0], "DigiCat", NAME_CAPACITY);
@@ -438,6 +448,7 @@ bool Pet::shelterAvailable(uint32_t day, uint8_t slot) const {
 uint8_t Pet::addShelterCat(const ShelterCat& listing) {
   const uint8_t cat = _house.count++;
   _house.cats[cat] = kitten();
+  _house.catIds[cat] = _house.nextCatId++;
   _house.affection[cat] = 70;
   if (listing.adult) _house.cats[cat].ageMinutes = AGE_ADULT_MIN;
   strlcpy(_house.names[cat], listing.name, NAME_CAPACITY);
@@ -490,6 +501,7 @@ bool Pet::rehome(uint8_t cat) {
     const Household& source = i < count() ? previous : empty;
     const uint8_t j = i < count() ? oldIndex(i) : i;
     _house.cats[i] = source.cats[j];
+    _house.catIds[i] = source.catIds[j];
     memcpy(_house.names[i], source.names[j], NAME_CAPACITY);
     _house.affection[i] = source.affection[j];
     _house.decor[i] = source.decor[j];
@@ -544,6 +556,7 @@ void Pet::addKitten(uint8_t a, uint8_t b) {
   ++_house.litters[b];
   const uint8_t cat = _house.count++;
   _house.cats[cat] = kitten();
+  _house.catIds[cat] = _house.nextCatId++;
   snprintf(_house.names[cat], NAME_CAPACITY, "Kitten %u", unsigned(cat + 1));
   _house.mothers[cat] = (gender(a) == Gender::Female ? a : b) + 1;
   _house.fathers[cat] = (gender(a) == Gender::Male ? a : b) + 1;
@@ -812,6 +825,15 @@ Reaction Pet::play() {
   addCare(active().stats.food, -PLAY_FOOD);
   changed(true);
   return Reaction::Play;
+}
+
+void Pet::startGame(uint8_t cat) {
+  if (cat >= count()) return;
+  Saved& playing = _house.cats[cat];
+  playing.sleeping = false;
+  addCare(playing.stats.energy, -30);
+  addCare(playing.stats.food, -15);
+  changed(true);
 }
 
 Reaction Pet::pet() {

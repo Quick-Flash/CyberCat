@@ -4,6 +4,7 @@
 #include "pet.h"
 
 struct CatPose;
+void renderCatPortrait(lgfx::LovyanGFX& target, const Pet& pet, uint8_t cat);
 
 class Ui {
  public:
@@ -14,9 +15,9 @@ class Ui {
   void logIdleStatus() const;
 
  private:
-  enum class Mode : uint8_t { Play, BugHunt, Options, Shop, Name, Rooms, Items, Stats, ConfirmReset, Invite, Games, FishCatch, Maze, ToyPuzzle, YarnRally, TreatTeam, Care, Paint, PlaceDecor, Profile, Clinic, InviteGuest, Shelter, Rehome, ConfirmRehome, Backlight, Test };
+  enum class Mode : uint8_t { Play, BugHunt, Options, Shop, Name, Rooms, Items, Stats, ConfirmReset, Invite, Games, FishCatch, Maze, ToyPuzzle, YarnRally, TreatTeam, Care, Paint, PlaceDecor, Profile, Clinic, InviteGuest, Shelter, Rehome, ConfirmRehome, Backlight, Test, Phone };
   enum class Hit : int8_t { None = -1, Feed, PlayBtn, Sleep, Cat, OtherCat, Header, Yes, No,
-                            Options, WiFi, Calibrate, Reset, Shop, Rooms, Items, Perch, Back, Stats, Post, Care, Light, Shade, Backlight, ClockFormat, Test };
+                            Options, WiFi, Calibrate, Reset, Shop, Rooms, Items, Perch, Back, Stats, Post, Care, Light, Shade, Backlight, ClockFormat, Test, Phone };
   enum class LaserMood : uint8_t { Watch, Stalk, Ignore, Annoyed };
   enum class Tool : uint8_t { Hands, Brush, Laser, Feather, Ball };
   enum class Wish : uint8_t { None, Brush, Play, Perch, Nap, Pet, Visit, Bright, Dark };
@@ -257,6 +258,9 @@ class Ui {
     Reaction kind = Reaction::None;
     uint32_t at = 0;
     uint32_t duration = 0;
+    uint32_t approach = 0;
+    float mealFrom = 0;
+    int bowlX = 0;
   };
   Animation _reactions[Pet::MAX_CATS];
   Animation& animation() { return _reactions[_pet.selected()]; }

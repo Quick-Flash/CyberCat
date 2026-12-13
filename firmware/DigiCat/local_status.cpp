@@ -1,0 +1,107 @@
+#ifdef DIGICAT_LOCAL_STATUS
+#include "local_status.h"
+#include "pet.h"
+#include "art.h"
+#include "ui.h"
+#include <WebServer.h>
+#include <WiFi.h>
+#include <ESPmDNS.h>
+
+namespace {
+WebServer server(80);
+bool started = false;
+const Pet* currentPet = nullptr;
+char boardId[13];
+
+void status(const Pet& pet) {
+  char payload[2400];
+  int length = snprintf(payload, sizeof(payload), "{\"schema\":1,\"deviceId\":\"%s\",\"timestamp\":%lu,\"selected\":%u,\"cats\":[",
+                        boardId, static_cast<unsigned long>(time(nullptr)), unsigned(pet.selected()));
+  constexpr const char* stages[] = {"kitten", "young", "adult"};
+  constexpr const char* coats[] = {"ginger", "lilac", "gray", "cream", "tuxedo", "calico", "seal-point", "black", "snow", "chocolate", "silver", "blue"};
+  constexpr const char* bodies[] = {"classic", "slim", "stocky", "fluffy"};
+  constexpr const char* ears[] = {"pointed", "tall", "round", "folded"};
+  constexpr const char* bellies[] = {"natural", "solid", "bib", "spotted", "round"};
+  constexpr const char* outfits[] = {"none", "bandana", "bow", "scarf", "bell", "vest", "cap"};
+  for (uint8_t cat = 0; cat < pet.count(); ++cat) {
+    const auto& stats = pet.stats(cat);
+    const int written = snprintf(payload + length, sizeof(payload) - length,
+        "%s{\"id\":%lu,\"name\":\"%s\",\"stage\":\"%s\",\"coat\":\"%s\",\"body\":\"%s\",\"ears\":\"%s\",\"belly\":\"%s\",\"outfit\":\"%s\",\"food\":%d,\"play\":%d,\"energy\":%d,\"health\":%d,"
+        "\"love\":%u,\"sleeping\":%s,\"sick\":%s,\"needsVet\":%s}",
+        cat ? "," : "", static_cast<unsigned long>(pet.catId(cat)), pet.name(cat), stages[static_cast<int>(pet.stage(cat))],
+        coats[static_cast<int>(pet.coat(cat))], bodies[static_cast<int>(pet.features(cat).body)],
+        ears[static_cast<int>(pet.features(cat).ears)], bellies[static_cast<int>(pet.features(cat).belly)],
+        outfits[static_cast<int>(pet.outfit(cat))], stats.food / 10,
+        stats.fun / 10, stats.energy / 10, stats.health / 10, unsigned(pet.affection(cat)),
+        pet.sleeping(cat) ? "true" : "false", pet.sick(cat) ? "true" : "false",
+        pet.needsVet(cat) ? "true" : "false");
+    if (written < 0 || size_t(written) >= sizeof(payload) - length) {
+      server.send(500, "application/json", "{\"error\":\"status too large\"}");
+      return;
+    }
+    length += written;
+  }
+  if (length + 2 >= sizeof(payload)) {
+    server.send(500, "application/json", "{\"error\":\"status too large\"}");
+    return;
+  }
+  payload[length++] = ']';
+  payload[length++] = '}';
+  payload[length] = '\0';
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", payload);
+}
+
+void portrait(const Pet& pet) {
+  const String path = server.uri();
+  const int cat = path.substring(10).toInt();
+  if (!path.startsWith("/portrait/") || cat < 0 || cat >= pet.count()) {
+    server.send(404, "text/plain", "Unknown cat");
+    return;
+  }
+  constexpr int width = 96, height = 96;
+  LGFX_Sprite sprite;
+  sprite.setColorDepth(16);
+  if (!sprite.createSprite(width, height)) {
+    server.send(503, "text/plain", "Portrait unavailable");
+    return;
+  }
+  sprite.fillSprite(pal::paper);
+  renderCatPortrait(sprite, pet, cat);
+  server.setContentLength(width * height * 2);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/octet-stream", "");
+  WiFiClient client = server.client();
+  uint8_t row[width * 2];
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      const uint16_t pixel = sprite.readPixel(x, y);
+      row[2 * x] = pixel;
+      row[2 * x + 1] = pixel >> 8;
+    }
+    if (client.write(row, sizeof(row)) != sizeof(row)) break;
+  }
+}
+}  // namespace
+
+void beginLocalStatus(const Pet& pet) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  snprintf(boardId, sizeof(boardId), "%012llx", static_cast<unsigned long long>(ESP.getEfuseMac()));
+  const String hostname = String("digicat-") + boardId;
+  if (MDNS.begin(hostname)) MDNS.addService("http", "tcp", 80);
+  currentPet = &pet;
+  server.on("/status", HTTP_GET, [] { status(*currentPet); });
+  server.onNotFound([] { portrait(*currentPet); });
+  server.begin();
+  started = true;
+  Serial.printf("[local-status] http://%s/status\n", WiFi.localIP().toString().c_str());
+}
+
+void updateLocalStatus(const Pet& pet) {
+  if (!started && WiFi.status() == WL_CONNECTED) {
+    beginLocalStatus(pet);
+    return;
+  }
+  if (started) server.handleClient();
+}
+#endif

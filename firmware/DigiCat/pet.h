@@ -55,6 +55,7 @@ class Pet {
 
   Reaction feed();
   Reaction play();
+  void startGame(uint8_t cat);
   Reaction pet();
   Reaction brush();
   void fulfillWish() { fulfillWish(selected()); }
@@ -103,11 +104,13 @@ class Pet {
   bool needsVet(uint8_t cat) const;
   bool treat(bool vet);
   const char* name(uint8_t cat) const { return _house.names[cat]; }
+  uint32_t catId(uint8_t cat) const { return _house.catIds[cat]; }
   bool rename(const char* name);
   uint8_t selected() const { return _house.selected; }
   bool hasCompanion() const { return _house.count > 1; }
   void select(uint8_t cat);
-  uint8_t affection() const { return _house.affection[_house.selected]; }
+  uint8_t affection() const { return affection(selected()); }
+  uint8_t affection(uint8_t cat) const { return _house.affection[cat]; }
   void annoy(uint8_t loveLoss = 2);
   Social meet(uint8_t other, uint8_t roll) const;
   void finishVisit(uint8_t other, Social action);
@@ -134,7 +137,8 @@ class Pet {
   bool buy(Purchase item);
   static uint16_t price(Purchase item);
 
-  const PetStats& stats() const { return active().stats; }
+  const PetStats& stats() const { return stats(selected()); }
+  const PetStats& stats(uint8_t cat) const { return _house.cats[cat].stats; }
   bool     sleeping() const { return active().sleeping; }
   uint32_t ageMinutes() const { return active().ageMinutes; }
   Stage    stage() const;
@@ -212,10 +216,14 @@ class Pet {
   struct LegacyV11 : LegacyV10 {
     uint8_t retainedKin[MAX_CATS]{}, retainedSiblings[MAX_CATS]{};
   };
-  static constexpr uint8_t HOUSE_VERSION = 12;
-  struct Household : LegacyV11 {
-    Household() { version = HOUSE_VERSION; }
+  struct LegacyV12 : LegacyV11 {
     CatFeatures features[MAX_CATS]{};
+  };
+  static constexpr uint8_t HOUSE_VERSION = 13;
+  struct Household : LegacyV12 {
+    Household() { version = HOUSE_VERSION; }
+    uint32_t catIds[MAX_CATS]{};
+    uint32_t nextCatId = 1;
   };
   void initDrawers();
   void inferLitters();
