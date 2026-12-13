@@ -4,7 +4,8 @@
 #include "pet.h"
 
 struct CatPose;
-void renderCatPortrait(lgfx::LovyanGFX& target, const Pet& pet, uint8_t cat);
+// Draws the 96×96 portrait; top skips that many rows, for rendering in strips.
+void renderCatPortrait(lgfx::LovyanGFX& target, const Pet& pet, uint8_t cat, int top = 0);
 
 class Ui {
  public:

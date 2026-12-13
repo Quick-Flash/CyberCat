@@ -6,10 +6,10 @@ class Pet;
 
 constexpr size_t STATUS_CAPACITY = 2600;
 
-// Call early in setup, before Bluetooth takes its memory.
-void reserveLocalStatus();
 void beginLocalStatus(const Pet& pet);
 void updateLocalStatus(const Pet& pet);
+// Frees port 80 for the Wi-Fi setup page.
+void endLocalStatus();
 // Secret the app gets from the setup hotspot's /pair; it needs it for POST /limit.
 const char* pairingToken();
 // True while the paired phone reports an app over its limit.

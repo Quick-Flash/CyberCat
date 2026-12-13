@@ -108,6 +108,9 @@ public class CompanionActivity extends ZguiActivity {
                             try { answer = fetch(network, "http://192.168.4.1/pair", null); }
                             catch (java.io.IOException notYet) {
                                 android.util.Log.w("CyberCatSetup", "pair attempt " + attempt + " failed", notYet);
+                                // A VPN that apps may not bypass (Tailscale, for one) blocks the hotspot outright.
+                                if (String.valueOf(notYet.getMessage()).contains("EPERM")) throw new Exception(
+                                        "a VPN is blocking the cat's setup Wi-Fi. Pause your VPN, or exclude CyberCat from it, then try again.");
                                 if (attempt >= 15) throw notYet;
                                 Thread.sleep(1000);
                             }

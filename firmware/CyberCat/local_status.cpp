@@ -15,9 +15,6 @@ bool started = false;
 const Pet* currentPet = nullptr;
 uint32_t overUntil = 0;
 bool goalPending = false;
-constexpr int PORTRAIT_SIDE = 96;
-// Reserved at boot: once Bluetooth is running there is no 18 KB block left to borrow.
-LGFX_Sprite portraitSprite;
 constexpr uint32_t OVER_HOLD_MS = 120000;  // the phone refreshes every 15 s while over
 
 void limit() {
@@ -50,34 +47,35 @@ void portrait(const Pet& pet) {
     server.send(404, "text/plain", "Unknown cat");
     return;
   }
-  constexpr int width = PORTRAIT_SIDE, height = PORTRAIT_SIDE;
-  if (!portraitSprite.getBuffer()) {
-    server.send(503, "text/plain", "Portrait unavailable");
+  // Strips of 32 rows: beside Bluetooth there is no single 18 KB block free.
+  constexpr int width = 96, height = 96, strip = 32;
+  LGFX_Sprite sprite;
+  sprite.setColorDepth(16);
+  if (!sprite.createSprite(width, strip)) {
+    char why[64];
+    snprintf(why, sizeof(why), "Portrait unavailable: %u free, %u largest", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    server.send(503, "text/plain", why);
     return;
   }
-  LGFX_Sprite& sprite = portraitSprite;
-  sprite.fillSprite(pal::paper);
-  renderCatPortrait(sprite, pet, cat);
   server.setContentLength(width * height * 2);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/octet-stream", "");
   WiFiClient client = server.client();
   uint8_t row[width * 2];
-  for (int y = 0; y < height; ++y) {
-    for (int x = 0; x < width; ++x) {
-      const uint16_t pixel = sprite.readPixel(x, y);
-      row[2 * x] = pixel;
-      row[2 * x + 1] = pixel >> 8;
+  for (int top = 0; top < height; top += strip) {
+    sprite.fillSprite(pal::paper);
+    renderCatPortrait(sprite, pet, cat, top);
+    for (int y = 0; y < strip; ++y) {
+      for (int x = 0; x < width; ++x) {
+        const uint16_t pixel = sprite.readPixel(x, y);
+        row[2 * x] = pixel;
+        row[2 * x + 1] = pixel >> 8;
+      }
+      if (client.write(row, sizeof(row)) != sizeof(row)) return;
     }
-    if (client.write(row, sizeof(row)) != sizeof(row)) break;
   }
 }
 }  // namespace
-
-void reserveLocalStatus() {
-  portraitSprite.setColorDepth(16);
-  portraitSprite.createSprite(PORTRAIT_SIDE, PORTRAIT_SIDE);
-}
 
 void beginLocalStatus(const Pet& pet) {
   if (WiFi.status() != WL_CONNECTED) return;
@@ -155,6 +153,13 @@ bool takePhoneGoal() {
   const bool pending = goalPending;
   goalPending = false;
   return pending;
+}
+
+void endLocalStatus() {
+  if (!started) return;
+  server.stop();
+  MDNS.end();
+  started = false;
 }
 
 void updateLocalStatus(const Pet& pet) {

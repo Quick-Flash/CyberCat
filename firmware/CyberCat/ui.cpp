@@ -545,13 +545,13 @@ const char* stageName(Stage s) {
 
 }  // namespace
 
-void renderCatPortrait(lgfx::LovyanGFX& target, const Pet& pet, uint8_t cat) {
+void renderCatPortrait(lgfx::LovyanGFX& target, const Pet& pet, uint8_t cat, int top) {
   CatPose pose;
   pose.scale = catScale(pet.stage(cat));
   colorCat(pose, pet.coat(cat), pet.features(cat));
   pose.outfit = static_cast<uint8_t>(pet.outfit(cat));
   pose.eyes = pet.sleeping(cat) ? CatPose::Eyes::Closed : CatPose::Eyes::Open;
-  drawCatPose(target, 45, 86, pose, pet.sleeping(cat) ? 1.0f : 0.0f, 0, 0, 1, 0);
+  drawCatPose(target, 45, 86 - top, pose, pet.sleeping(cat) ? 1.0f : 0.0f, 0, 0, 1, 0);
 }
 
 void Ui::begin() {

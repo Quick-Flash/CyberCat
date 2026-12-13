@@ -151,8 +151,18 @@ static void updateNetworkClock() {
 }
 
 static void configureWiFi() {
+#ifdef CYBERCAT_LOCAL_STATUS
+  // The setup page needs port 80 and more memory than is left beside Bluetooth. Free both, and
+  // restart afterwards so everything comes back on the new network.
+  endLocalStatus();
+  endBleStatus();
+  setupWiFi(true);
+  pet.saveNow();
+  ESP.restart();
+#else
   setupWiFi(true);
   if (WiFi.status() == WL_CONNECTED) configTzTime(ROOM_TIMEZONE, "pool.ntp.org", "time.nist.gov");
+#endif
 }
 
 // USB clock setup accepts T followed by Unix seconds and a newline.
@@ -248,9 +258,6 @@ void setup() {
   lcd.init();
   lcd.setRotation(SCREEN_ROTATION);
   lcd.setBrightness(BRIGHTNESS_ACTIVE);
-#ifdef CYBERCAT_LOCAL_STATUS
-  reserveLocalStatus();
-#endif
 
   splash();
   pinMode(0, INPUT_PULLUP);  // BOOT on supported ESP32 boards

@@ -38,6 +38,7 @@ class Pet {
   bool reset();          // clear the household and save fresh setup
   void update();         // call every loop; advances the simulation clock
   void saveIfDue();
+  void saveNow() { if (_dirty) save(); }  // before a restart
 #if CYBERCAT_TEST_BUILD
   bool beginTest();
   bool testMode() const { return _testMode; }

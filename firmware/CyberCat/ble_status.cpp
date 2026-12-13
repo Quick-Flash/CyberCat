@@ -86,6 +86,12 @@ void beginBleStatus(const Pet& pet) {
   Serial.printf("[ble] advertising as %s\n", name);
 }
 
+void endBleStatus() {
+  if (!started) return;
+  started = false;
+  NimBLEDevice::deinit(true);
+}
+
 void updateBleStatus(const Pet& pet) {
   if (!started) return;
   const uint32_t now = millis();
