@@ -68,6 +68,10 @@ Follow Roamlog (`~/dev/traveler`): its `.github/workflows/ci.yml` android job, `
 - The release repo is the one from section 7. Point the updater at `Quick-Flash/CyberCat` from the start so there is no second switch later.
 - Test: install build N, publish N+1, update from inside the app, and confirm pairing, care alerts, and limits survive.
 
+**Done:** `firmware/build.sh` pins core 2.0.14 and the libraries and builds all three boards. `.github/workflows/ci.yml` runs checks on every push and publishes `nightly-<code>-<run>-<attempt>` prereleases with `cybercat.apk`, firmware, and `SHA256SUMS` from `main`. The release key lives in `~/.config/cybercat/` and in the repo secrets `CYBERCAT_KEYSTORE_BASE64` and `CYBERCAT_KEYSTORE_PASSWORD`.
+
+**Remaining:** the in-app update test above, and a backup of the release key.
+
 ## 6. Add a Bluetooth connection
 
 Wi-Fi stays the main link because it usually reaches farther. Bluetooth Low Energy (BLE) covers travel and places with no shared Wi-Fi network, such as a hotel, a car, or outdoors.
