@@ -1,5 +1,6 @@
 // DigiCat - vector art: the cat and small icons. Draws on the screen or a sprite.
 #pragma once
+#include "pet.h"
 #include "display.h"
 
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
@@ -26,25 +27,39 @@ constexpr uint16_t belly    = rgb(255, 238, 215);
 
 struct CatPose {
   enum class Eyes : uint8_t { Open, Closed, Happy, Sad };
+  enum class Markings : uint8_t { Tabby, Solid, Tuxedo, Calico, Point };
   enum class Mouth : uint8_t { Smile, Neutral, Frown, Open };
 
   float    scale   = 1.0f;
   uint16_t fur     = pal::furOk;
   uint16_t stripe  = pal::stripeOk;
+  uint16_t iris = pal::eye;
+  uint16_t belly = pal::belly;
+  BellyType bellyType = BellyType::Bib;
+  EarType ears = EarType::Pointed;
+  Markings markings = Markings::Tabby;
+  float headWidth = 33, torsoWidth = 28, torsoHeight = 24, eyeWidth = 7, eyeHeight = 9;
+  bool fluffy = false;
   Eyes     eyes    = Eyes::Open;
   Mouth    mouth   = Mouth::Smile;
   int8_t   look    = 0;      // pupil offset, -3..3 px
   float    tail    = 0;      // tail sway, -1..1
   uint8_t  breathe = 0;      // 0..2 px
   bool     blush   = false;
+  uint8_t  outfit  = 0;
+  float scratch = 0, scratchPhase = 0, scratchTarget = 0;
 };
 
 // (cx, floorY) is the point between the front paws, on the floor
 void drawCatSitting(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& p);
-void drawCatSleeping(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& p);
+void drawCatPose(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& p,
+                 float settle, float roll, float walk, int direction, float phase, float reach = 0, bool reachUp = false);
+void drawHuntBug(lgfx::LovyanGFX& g, int x, int y, int direction, bool bee, float size, uint32_t now);
 
+void drawMazeMouse(lgfx::LovyanGFX& g, int x, int y, int dx, int dy, float light, int stride);
 void drawHeart(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c);
 void drawFish(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c);
+void drawRoundDisk(lgfx::LovyanGFX& g, int x, int y, int radius, uint16_t color);
 void drawBall(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c);
 void drawBolt(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c);
 void drawMoon(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c, uint16_t bg);

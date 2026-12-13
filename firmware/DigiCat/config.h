@@ -3,13 +3,25 @@
 #pragma once
 #include <Arduino.h>
 
-#define DIGICAT_VERSION "2.0.0"
+// Enable with -DDIGICAT_TEST_BUILD=1 for a firmware build with test controls.
+#ifndef DIGICAT_TEST_BUILD
+#define DIGICAT_TEST_BUILD 0
+#endif
+
+#if DIGICAT_TEST_BUILD
+#define DIGICAT_VERSION "3.0.0-test"
+#else
+#define DIGICAT_VERSION "3.0.0"
+#endif
+
+constexpr char ROOM_TIMEZONE[] = "MST7MDT,M3.2.0,M11.1.0";
 
 // ---------------------------------------------------------------------------
 // Board selection (can also be passed from the build: -DDIGICAT_BOARD=2)
 // ---------------------------------------------------------------------------
 #define BOARD_CYD_24R 1  // ESP32-2432S024R  (2.4", resistive touch on the display SPI bus)
 #define BOARD_CYD_28R 2  // ESP32-2432S028R  (2.8", resistive touch on its own pins)
+#define BOARD_E32R24P 3  // LCDWiki 2.4" ESP32-32E, sold by Hosyond
 
 #ifndef DIGICAT_BOARD
 #define DIGICAT_BOARD BOARD_CYD_24R
@@ -19,8 +31,7 @@
 // Panel tuning. If colours look wrong (blue cat, negative image) flip these.
 // ---------------------------------------------------------------------------
 #if DIGICAT_BOARD == BOARD_CYD_24R
-  // The 2.4" boards ship with either an ST7789 or an ILI9341 controller.
-  // DigiCat v1 ran with ST7789 settings, so that's the default.
+  // The 2.4" CYD boards ship with either an ST7789 or an ILI9341 controller.
   #ifndef PANEL_IS_ILI9341
   #define PANEL_IS_ILI9341 0
   #endif
@@ -28,6 +39,12 @@
   #define PANEL_RGB_ORDER  false
   #define PIN_BACKLIGHT    27
   #define SCREEN_ROTATION  2      // portrait, USB-C at the top (matches the case)
+#elif DIGICAT_BOARD == BOARD_E32R24P
+  #define PANEL_IS_ILI9341 0
+  #define PANEL_INVERT     true
+  #define PANEL_RGB_ORDER  false
+  #define PIN_BACKLIGHT    21
+  #define SCREEN_ROTATION  2
 #else
   #define PANEL_IS_ILI9341 1
   #define PANEL_INVERT     false
@@ -36,9 +53,13 @@
   #define SCREEN_ROTATION  2
 #endif
 
-// On-board RGB LED (active low on both boards). Blinks red when the cat needs you.
+// On-board RGB LED (active low). Blinks red when the cat needs you.
 #define USE_RGB_LED 1
+#if DIGICAT_BOARD == BOARD_E32R24P
+#define PIN_LED_R   22
+#else
 #define PIN_LED_R   4
+#endif
 #define PIN_LED_G   16
 #define PIN_LED_B   17
 
@@ -75,13 +96,12 @@ constexpr int16_t PLAY_FOOD    = 60;
 constexpr int16_t PET_FUN      = 50;
 constexpr uint32_t PET_COOLDOWN_MS = 2000;
 
-// Age (in powered-on minutes) at which the cat grows up
-constexpr uint32_t AGE_YOUNG_MIN = 60;
-constexpr uint32_t AGE_ADULT_MIN = 6 * 60;
+// Growth uses elapsed minutes when Wi-Fi time is available.
+constexpr uint32_t AGE_YOUNG_MIN = 7 * 24 * 60;
+constexpr uint32_t AGE_ADULT_MIN = 14 * 24 * 60;
 
 // Persist to flash at most this often (plus right after reset)
 constexpr uint32_t SAVE_INTERVAL_MS = 5UL * 60 * 1000;
 constexpr uint32_t SAVE_AFTER_ACTION_MS = 30UL * 1000;
 
 // Hold the title bar this long to start over
-constexpr uint32_t RESET_HOLD_MS = 3000;

@@ -1,4 +1,5 @@
 #include "art.h"
+#include "pet.h"
 
 namespace {
 
@@ -33,14 +34,10 @@ void drawEye(Painter& p, float ex, float ey, const CatPose& pose) {
     case E::Open:
     case E::Sad: {
       float lx = pose.look / max(0.5f, p.s);
-      float ry = pose.eyes == E::Sad ? 7 : 9;
-      p.ellipse(ex + lx, ey, 7, ry, pal::eye);
-      p.ellipse(ex + lx, ey + 1, 4, ry - 2, pal::ink);
+      const float ry = pose.eyeHeight - (pose.eyes == E::Sad ? 2 : 0);
+      p.ellipse(ex + lx, ey, pose.eyeWidth, ry, pose.iris);
+      p.ellipse(ex + lx, ey + 1, pose.eyeWidth * 0.57f, ry - 2, pal::ink);
       p.circle(ex + lx - 2, ey - 3, 2, pal::white);
-      if (pose.eyes == E::Sad) {
-        float dir = ex < 0 ? 1 : -1;  // brows slope down towards the outside
-        p.line(ex - 7 * dir, ey - 10, ex + 6 * dir, ey - 13, 1.5f, pal::ink);
-      }
       break;
     }
     case E::Closed:
@@ -80,58 +77,71 @@ void drawWhiskers(Painter& p, float y) {
   }
 }
 
-void drawEars(Painter& p, float headY, uint16_t fur, uint16_t stripe) {
-  for (int side = -1; side <= 1; side += 2) {
-    p.tri(side * 31, headY - 6, side * 27, headY - 38, side * 7, headY - 24, fur);
-    p.tri(side * 25, headY - 11, side * 24, headY - 31, side * 12, headY - 22, pal::pink);
-    p.line(side * 27, headY - 38, side * 25, headY - 34, 1.5f, stripe);
-  }
-}
-
-}  // namespace
-
-void drawCatSitting(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose) {
-  Painter p{g, cx, floorY, pose.scale};
-  const float b = pose.breathe;
-
-  // Tail (behind the body): quadratic curve sweeping up, tip swaying
-  {
-    float x0 = 20, y0 = -8, x1 = 54, y1 = -12, x2 = 44 + pose.tail * 12, y2 = -58;
-    const int n = 16;
-    for (int i = 0; i <= n; i++) {
-      float t = float(i) / n, u = 1 - t;
-      float x = u * u * x0 + 2 * u * t * x1 + t * t * x2;
-      float y = u * u * y0 + 2 * u * t * y1 + t * t * y2;
-      p.circle(x, y, 6.0f - 2.0f * t, i > n - 4 ? pose.stripe : pose.fur);
+void drawCatHead(Painter& p, float hy, const CatPose& pose) {
+  using Marks = CatPose::Markings;
+  for (int side : {-1, 1}) {
+    const float earX = pose.headWidth - 6;
+    const uint16_t tip = pose.markings == Marks::Point || (pose.markings == Marks::Calico && side < 0) ? pose.stripe : pose.fur;
+    switch (pose.ears) {
+      case EarType::Round: {
+        const float crown = earX - 3;
+        // A broad, tapered base keeps the rounded tip connected to the head.
+        p.circle(side * crown, hy - 34, 5, tip);
+        p.tri(side * (crown - 4), hy - 37, side * (crown + 4), hy - 36,
+              side * (pose.headWidth - 1), hy - 10, tip);
+        p.tri(side * (crown - 4), hy - 37, side * (pose.headWidth - 1), hy - 10, side * 8, hy - 21, tip);
+        p.circle(side * (crown - 1), hy - 33, 2, pal::pink);
+        p.tri(side * (crown - 2), hy - 34, side * (crown + 2), hy - 33,
+              side * (earX + 1), hy - 16, pal::pink);
+        p.tri(side * (crown - 2), hy - 34, side * (earX + 1), hy - 16, side * 14, hy - 22, pal::pink);
+        break;
+      }
+      case EarType::Folded:
+        p.ellipse(side * (earX - 2), hy - 24, 10, 7, tip);
+        break;
+      default: {
+        const float height = pose.ears == EarType::Tall ? 48 : 38;
+        p.tri(side * (pose.headWidth - 2), hy - 6, side * earX, hy - height, side * 7, hy - 24, tip);
+        p.tri(side * (earX - 2), hy - 11, side * (earX - 3), hy - height + 7, side * 12, hy - 22, pal::pink);
+        break;
+      }
     }
   }
-
-  // Body
-  p.ellipse(0, -24 + b * 0.5f, 28, 24 + b * 0.5f, pose.fur);
-  p.ellipse(0, -20, 16, 15, pal::belly);
-  for (int side = -1; side <= 1; side += 2) {
-    for (int i = 0; i < 3; i++) {
-      float y = -36 + i * 9;
-      p.line(side * 27, y, side * 19, y + 2, 1.8f, pose.stripe);
+  p.ellipse(0, hy, pose.headWidth, 27, pose.fur);
+  if (pose.ears == EarType::Folded) {
+    for (int side : {-1, 1}) {
+      const float fold = pose.headWidth - 8;
+      const uint16_t flap = pose.markings == Marks::Point || (pose.markings == Marks::Calico && side < 0) ? pose.stripe : pose.fur;
+      p.tri(side * (fold - 10), hy - 27, side * (fold + 7), hy - 26,
+            side * (fold + 3), hy - 14, pose.stripe);
+      p.tri(side * (fold - 9), hy - 27, side * (fold + 6), hy - 26,
+            side * (fold + 2), hy - 16, flap);
+      p.line(side * (fold - 6), hy - 24, side * (fold + 1), hy - 20, 1.4f, pose.stripe);
     }
   }
-
-  // Front paws
-  for (int side = -1; side <= 1; side += 2) {
-    p.ellipse(side * 11, -4, 8, 5, pose.fur);
-    p.line(side * 11, -6, side * 11, -1, 0.8f, pose.stripe);
+  for (int side : {-1, 1}) {
+    if (pose.fluffy || pose.markings == Marks::Tabby) {
+      p.tri(side * (pose.headWidth - 3), hy + 2, side * (pose.headWidth + 7), hy + 9,
+            side * (pose.headWidth - 5), hy + 13, pose.fur);
+      if (pose.fluffy) {
+        p.tri(side * (pose.headWidth - 8), hy + 8, side * (pose.headWidth + 4), hy + 17,
+              side * (pose.headWidth - 9), hy + 21, pose.fur);
+      }
+    }
   }
-
-  // Head
-  const float hy = -60 + b * 0.3f;
-  drawEars(p, hy, pose.fur, pose.stripe);
-  p.ellipse(0, hy, 33, 27, pose.fur);
-  for (int side = -1; side <= 1; side += 2) {  // cheek fluff
-    p.tri(side * 30, hy + 2, side * 39, hy + 9, side * 28, hy + 13, pose.fur);
+  if (pose.markings == Marks::Tabby) {
+    p.line(-8, hy - 26, -6, hy - 18, 2, pose.stripe);
+    p.line(0, hy - 27, 0, hy - 19, 2, pose.stripe);
+    p.line(8, hy - 26, 6, hy - 18, 2, pose.stripe);
+  } else if (pose.markings == Marks::Tuxedo) {
+    p.ellipse(0, hy + 11, 21, 14, pal::paper);
+    p.tri(-3, hy - 14, -8, hy + 6, 9, hy + 6, pal::paper);
+  } else if (pose.markings == Marks::Calico) {
+    p.ellipse(-12, hy - 10, 14, 13, pose.stripe);
+    p.ellipse(15, hy - 10, 11, 11, rgb(69, 57, 62));
+  } else if (pose.markings == Marks::Point) {
+    p.ellipse(0, hy + 1, 23, 20, pose.stripe);
   }
-  p.line(-8, hy - 26, -6, hy - 18, 2, pose.stripe);  // forehead "M"
-  p.line(0, hy - 27, 0, hy - 19, 2, pose.stripe);
-  p.line(8, hy - 26, 6, hy - 18, 2, pose.stripe);
 
   drawEye(p, -13, hy - 2, pose);
   drawEye(p, 13, hy - 2, pose);
@@ -146,39 +156,249 @@ void drawCatSitting(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose)
   drawWhiskers(p, hy + 8);
 }
 
-void drawCatSleeping(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose) {
+}  // namespace
+
+void drawCatSitting(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose) {
+  drawCatPose(g, cx, floorY, pose, 0, 0, 0, 1, 0);
+}
+
+void drawCatPose(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& pose,
+                 float settle, float roll, float walk, int direction, float phase, float reach, bool reachUp) {
   Painter p{g, cx, floorY, pose.scale};
-  const float b = pose.breathe;
+  const float stretch = settle * roll;
+  const float breath = pose.breathe * 0.5f;
+  const float d = direction;
+  const float stride = sinf(phase);
+  const float bob = fabsf(stride) * 3 * walk;
+  const float scratch = pose.scratch;
+  const float scratchSide = pose.scratchTarget < 0 ? -1 : 1;
+  const float bodyX = settle * 8 - 5 * d * walk + scratch * scratchSide * 7;
+  const float crouch = max(0.0f, -reach);
+  const float extension = max(0.0f, reach);
+  const float bodyY = -24 + breath + 8 * settle + 4 * stretch - 6 * walk - bob + 9 * crouch - 8 * scratch;
+  const float bodyW = pose.torsoWidth + 11 * settle + 7 * stretch + 3 * walk + 5 * extension - 8 * scratch;
+  const float bodyH = pose.torsoHeight + breath - 8 * settle - 4 * stretch - 8 * walk - 5 * crouch + 9 * scratch;
 
-  // Curled body with stripes along the back
-  p.ellipse(6, -18 - b * 0.5f, 42, 18 + b * 0.5f, pose.fur);
-  for (int i = 0; i < 4; i++) {
-    float x = -6 + i * 12;
-    p.line(x, -35 - b * 0.5f, x + 3, -27, 2, pose.stripe);
+  // Same tail curve through sitting, walking and sleep.
+  const float tailRoot = 20 + settle * 10;
+  const float tailBend = 54 - 2 * stretch;
+  const float tailTip = 44 + pose.tail * 12 * (1 - settle) - 16 * settle + 26 * stretch;
+  for (int i = 0; i <= 16; ++i) {
+    const float t = i / 16.0f;
+    const float u = 1 - t;
+    const float x0 = tailRoot * (1 - walk) - 25 * d * walk;
+    const float x1 = tailBend * (1 - walk) - 42 * d * walk;
+    const float x2 = tailTip * (1 - walk) - 46 * d * walk;
+    const float x = u * u * x0 + 2 * u * t * x1 + t * t * x2;
+    const float y = u * u * (-8 - 26 * walk) + 2 * u * t * (-12 - 35 * walk)
+                    + t * t * (-58 + 53 * settle);
+    p.circle(x, y, 6 - 2 * t, i > 12 ? pose.stripe : pose.fur);
   }
 
-  // Tail wrapped around the front
-  for (int i = 0; i <= 14; i++) {
-    float a = 0.15f + i * 0.19f;
-    float x = 6 + 44 * cosf(a), y = -8 + 7 * sinf(a);
-    p.circle(x, y, 5.5f, i < 3 ? pose.stripe : pose.fur);
+  // Hip and shoulder follow the torso. The paired legs counterstep and bend at the joints.
+  const float gait = max(walk, extension);
+  const auto drawLegs = [&](int depth) {
+    if (gait < 0.1f) return;
+    for (int side : {-1, 1}) {
+      const float restX = side * 11 - 12 * settle + 19 * side * stretch;
+      const float anchorX = bodyX + restX * (1 - gait) + (side < 0 ? -21 : 15) * d * gait;
+      const float step = depth * side * stride;
+      const float stepX = anchorX + d * (step * 10 * walk + extension * (side > 0 ? (reachUp ? 5 : 15) : -9));
+      const float pawX = restX * (1 - gait) + (stepX + (depth < 0 ? 4 * d : 0)) * gait;
+      const float pawY = -4 - max(0.0f, step) * 6 * walk - (depth < 0 ? 4 * gait : 0)
+                         - extension * (side > 0 ? (reachUp ? 33 : 9) : 4);
+      const float anchorY = bodyY + bodyH * (depth < 0 ? 0.26f : 0.5f);
+      const float kneeX = (anchorX + pawX) * 0.5f - d * side * 3 * gait;
+      const float kneeY = (anchorY + pawY) * 0.5f;
+      const float width = depth < 0 ? 5 : 8;
+      const uint16_t fur = depth < 0 ? pose.stripe : pose.fur;
+      p.line(anchorX, anchorY, kneeX, kneeY, width * gait, fur);
+      p.line(kneeX, kneeY, pawX, pawY, width * gait, fur);
+      p.ellipse(pawX, pawY, (depth < 0 ? 4 : 5) * gait, 4 * gait, fur);
+    }
+  };
+  drawLegs(-1);
+  p.ellipse(bodyX, bodyY, bodyW, bodyH, pose.fur);
+  if (pose.markings == CatPose::Markings::Calico) {
+    p.ellipse(bodyX - bodyW * 0.4f, bodyY - bodyH * 0.25f, bodyW * 0.38f, bodyH * 0.58f, pose.stripe);
+    p.ellipse(bodyX + bodyW * 0.48f, bodyY - bodyH * 0.35f, bodyW * 0.32f, bodyH * 0.42f, rgb(69, 57, 62));
+  }
+  if (pose.markings == CatPose::Markings::Tabby) for (int side : {-1, 1}) {
+    for (int i = 0; i < 3; ++i) {
+      const float flank = max(settle, walk);
+      const float restingX = side * 0.86f;
+      const float restingY = -0.45f + 0.33f * i;
+      const float backX = side * (0.15f + 0.23f * i);
+      const float backY = -sqrtf(1 - backX * backX) + 0.12f;
+      const float x = bodyX + (restingX * (1 - flank) + backX * flank) * bodyW;
+      const float y = bodyY + (restingY * (1 - flank) + backY * flank) * bodyH;
+      const float tipX = x - side * (8 - 5 * flank) + d * walk * 2;
+      const float tipY = y + 2 + 5 * flank;
+      p.tri(x - flank * 2.2f, y - (1 - flank), x + flank * 2.2f, y + (1 - flank), tipX, tipY, pose.stripe);
+      if (flank < 0.5f) p.line(x, y, tipX, tipY, 1.8f - 1.4f * flank, pose.stripe);
+    }
+  }
+  if (pose.bellyType == BellyType::Round) {
+    const float bellyW = (16 - 9 * settle + 8 * stretch + 3 * walk) * pose.torsoWidth / 28;
+    const float bellyH = (15 - 13 * settle + 3 * stretch - 9 * walk) * pose.torsoHeight / 24;
+    const float bellyY = min(bodyY + 4 + 7 * settle + 4 * walk, bodyY + bodyH - bellyH - 1);
+    p.ellipse(bodyX + 4 * stretch, bellyY, bellyW, bellyH, pose.belly);
+  } else if (pose.bellyType == BellyType::Bib || pose.bellyType == BellyType::Spotted) {
+    const float patchX = bodyX + 4 * stretch;
+    const float patchY = bodyY + bodyH * (0.18f + 0.43f * settle);
+    const float h = bodyH * (0.65f - 0.31f * max(settle, walk));
+    const float w = bodyW * (0.55f - 0.22f * settle + 0.12f * stretch);
+    if (pose.bellyType == BellyType::Bib) {
+      p.ellipse(patchX, patchY - h * 0.20f, w * 0.78f, h, pose.belly);
+      p.ellipse(patchX + w * 0.12f, patchY + h * 0.30f, w, h * 0.58f, pose.belly);
+    } else {
+      p.ellipse(patchX - w * 0.63f, patchY - h * 0.33f, w * 0.35f, h * 0.40f, pose.belly);
+      p.ellipse(patchX + w * 0.50f, patchY - h * 0.42f, w * 0.25f, h * 0.37f, pose.belly);
+      p.ellipse(patchX - w * 0.05f, patchY + h * 0.42f, w * 0.30f, h * 0.29f, pose.belly);
+    }
+  }
+  if (pose.outfit == static_cast<uint8_t>(Outfit::Vest)) {
+    p.ellipse(bodyX, bodyY - bodyH * 0.15f, bodyW * 0.81f, bodyH * 0.75f, rgb(55, 136, 109));
+    p.line(bodyX, bodyY - bodyH * 0.35f, bodyX, bodyY + bodyH * 0.45f, 2, rgb(183, 219, 159));
+  }
+  drawLegs(1);
+
+  if (gait < 0.8f) for (int side : {-1, 1}) {
+    const float pawX = side * 11 - 12 * settle + 19 * side * stretch - scratchSide * 6 * scratch;
+    p.ellipse(pawX, -4, (8 + 4 * stretch) * (1 - gait), 5 * (1 - gait), pose.fur);
+    if (gait < 0.4f) p.line(pawX, -6, pawX, -1, 0.8f, pose.stripe);
   }
 
-  // Head resting on the left
-  const float hx = -28, hy = -24;
-  for (int side = -1; side <= 1; side += 2) {
-    float ex = hx + side * 12;
-    p.tri(ex - 9, hy - 10, ex + side * 2, hy - 30, ex + 9, hy - 12, pose.fur);
-    p.tri(ex - 5, hy - 12, ex + side * 2, hy - 24, ex + 5, hy - 13, pal::pink);
+  CatPose face = pose;
+  if (settle >= 0.30f) face.eyes = CatPose::Eyes::Closed;
+  if (settle >= 0.65f) face.mouth = CatPose::Mouth::Neutral;
+  face.look = lroundf(face.look * (1 - walk) + 3 * direction * walk);
+  const float headScale = 1 - 0.30f * settle;
+  const float headX = -24 * settle - 9 * stretch + d * (14 * walk + (reachUp ? 3 : 10) * extension) + scratchSide * 10 * scratch;
+  Painter head{g, p.X(headX), floorY, pose.scale * headScale};
+  const float headY = (-60 + pose.breathe * 0.3f + 38 * settle + 4 * stretch + 4 * walk - bob + 13 * crouch
+                       - (reachUp ? 8 * extension : 0) - 12 * scratch) / headScale;
+  drawCatHead(head, headY, face);
+  if (scratch > 0) {
+    for (int paw : {-1, 1}) {
+      const float stroke = sinf(pose.scratchPhase + paw * PI / 2);
+      const float shoulderX = bodyX + scratchSide * (11 + 2 * paw);
+      const float shoulderY = bodyY - 8 + 5 * paw;
+      const float reachX = pose.scratchTarget - scratchSide * (paw < 0 ? 1.0f : 3.0f);
+      const float pawX = shoulderX + (reachX - shoulderX) * scratch;
+      const float pawY = -5 + (-38 + 9 * stroke + paw * 3) * scratch;
+      const uint16_t fur = paw < 0 ? pose.stripe : pose.fur;
+      const float elbowX = shoulderX + (pawX - shoulderX) * 0.48f;
+      const float elbowY = (shoulderY + pawY) / 2 + 6;
+      p.line(shoulderX, shoulderY, elbowX, elbowY, 8 * scratch, fur);
+      p.line(elbowX, elbowY, pawX, pawY, 7 * scratch, fur);
+      p.ellipse(pawX, pawY, 4 * scratch, 3 * scratch, fur);
+    }
   }
-  p.ellipse(hx, hy, 24, 18, pose.fur);
-  p.arc(hx - 9, hy - 1, 5, 2, 20, 160, pal::ink);
-  p.arc(hx + 9, hy - 1, 5, 2, 20, 160, pal::ink);
-  p.tri(hx - 3, hy + 5, hx + 3, hy + 5, hx, hy + 8, pal::pink);
-  if (pose.blush) {
-    p.ellipse(hx - 16, hy + 7, 5, 2.5f, pal::blush);
-    p.ellipse(hx + 16, hy + 7, 5, 2.5f, pal::blush);
+  if (pose.outfit) {
+    const float x = headX;
+    const float y = min(-7.0f, (headY + 27) * headScale + 2);
+    switch (static_cast<Outfit>(pose.outfit)) {
+      case Outfit::Bandana:
+        p.line(x - 13, y, x + 13, y, 4, rgb(57, 144, 166));
+        p.tri(x - 9, y, x + 9, y, x + 2, y + 10, rgb(74, 177, 192));
+        p.circle(x + 1, y + 4, 1.1f, pal::paper);
+        break;
+      case Outfit::Bow:
+        p.tri(x, y, x - 9, y - 5, x - 9, y + 5, rgb(197, 65, 117));
+        p.tri(x, y, x + 9, y - 5, x + 9, y + 5, rgb(197, 65, 117));
+        p.circle(x, y, 2.4f, rgb(246, 130, 169));
+        break;
+      case Outfit::Scarf:
+        p.line(x - 16, y, x + 16, y, 7, rgb(199, 58, 65));
+        p.line(x + 9, y, x + 15, y + 13, 7, rgb(199, 58, 65));
+        p.line(x + 11, y + 10, x + 18, y + 8, 2, pal::paper);
+        break;
+      case Outfit::Bell:
+        p.line(x - 14, y, x + 14, y, 4, rgb(107, 77, 151));
+        p.circle(x, y + 5, 6, rgb(222, 156, 44));
+        p.circle(x - 1, y + 3, 3, pal::yellow);
+        p.line(x - 2, y + 7, x + 2, y + 7, 1, pal::ink);
+        break;
+      case Outfit::Cap:
+        head.ellipse(0, headY - 28, 18, 9, rgb(122, 84, 157));
+        head.line(-19, headY - 24, 19, headY - 24, 5, rgb(189, 136, 202));
+        head.circle(1, headY - 38, 5, pal::paper);
+        break;
+      default: break;
+    }
   }
+}
+
+void drawHuntBug(lgfx::LovyanGFX& g, int x, int y, int direction, bool bee, float size, uint32_t now) {
+  Painter p{g, x, y, size};
+  const int d = direction;
+  const int gait = (now / 105) % 2 ? 2 : -2;
+  const uint16_t outline = rgb(57, 32, 34);
+  for (int row = -1; row <= 1; ++row) {
+    const int hip = row * 5;
+    p.line(hip, -4, hip + row * 2 + gait, -9, 1, outline);
+    p.line(hip, 4, hip + row * 2 - gait, 9, 1, outline);
+  }
+  p.line(9*d, -2, 15*d, -6, 1, outline);
+  p.line(9*d, 2, 15*d, 6, 1, outline);
+  p.circle(15*d, -6, 1, outline);
+  p.circle(15*d, 6, 1, outline);
+  p.circle(10*d, 0, 4, outline);
+  p.ellipse(0, 0, 11, 8, outline);
+  if (bee) {
+    p.ellipse(0, 0, 10, 7, rgb(246, 186, 51));
+    p.ellipse(-4*d, 0, 2, 6, outline);
+    p.ellipse(3*d, 0, 2, 7, outline);
+    p.ellipse(-3*d, -6 + gait / 2, 5, 3, rgb(213, 238, 238));
+    p.ellipse(-5*d, 5 - gait / 2, 5, 3, rgb(179, 216, 221));
+  } else {
+    p.ellipse(0, 0, 10, 7, rgb(176, 48, 53));
+    p.ellipse(-d, -2, 9, 5, rgb(247, 91, 77));
+    p.line(-9, 0, 9, 0, 1, outline);
+    for (int side : {-1, 1}) {
+      p.circle(-3*d, 3.6f * side, 1.55f, outline);
+      p.circle(3*d, 3.2f * side, 1.35f, outline);
+      p.circle(-7*d, 1.9f * side, 0.8f, outline);
+    }
+    p.line(-5*d, -5, -2*d, -5, 0.8f, rgb(255, 179, 156));
+  }
+  g.drawPixel(p.X(12*d), p.Y(-1), pal::paper);
+}
+
+void drawMazeMouse(lgfx::LovyanGFX& g, int x, int y, int dx, int dy, float light, int stride) {
+  const int facing = dx < 0 ? -1 : 1;
+  const int lift = stride ? 1 : 0;
+  const auto tint = [light](int r, int g, int b) {
+    return rgb(lroundf(r * light), lroundf(g * light), lroundf(b * light));
+  };
+  const uint16_t outline = tint(47, 41, 59);
+  const uint16_t fur = tint(171, 154, 163);
+  const uint16_t back = tint(215, 196, 199);
+  const uint16_t belly = tint(234, 216, 211);
+  const uint16_t pink = tint(221, 145, 159);
+  const auto X = [=](int u) { return x + facing * u; };
+  const int bodyY = y - lift + (stride && dy > 0 ? 1 : 0);
+
+  g.drawLine(X(-4), bodyY + 2, X(-6), bodyY + 3 + stride, outline);
+  g.drawLine(X(-6), bodyY + 3 + stride, X(-9), bodyY + 1 + stride, pink);
+  g.drawPixel(X(-10), bodyY + stride, pink);
+  g.fillEllipse(X(-2), bodyY + 1, 5, 4, outline);
+  g.fillEllipse(X(-2), bodyY, 4, 3, fur);
+  g.fillEllipse(X(-2), bodyY - 1, 3, 2, back);
+  g.drawFastHLine(x - 2, bodyY + 3, 4, belly);
+  g.drawPixel(X(-4 + stride), bodyY + 5, outline);
+  g.drawPixel(X(2 - stride), bodyY + 4, pink);
+
+  g.fillCircle(X(3), bodyY, 3, outline);
+  g.fillTriangle(X(3), bodyY - 1, X(3), bodyY + 3, X(8), bodyY + 2, outline);
+  g.fillCircle(X(3), bodyY, 2, fur);
+  g.fillTriangle(X(4), bodyY, X(4), bodyY + 2, X(7), bodyY + 2, belly);
+  g.fillCircle(X(2), bodyY - 3, 3, outline);
+  g.fillCircle(X(2), bodyY - 3, 2, fur);
+  g.fillCircle(X(2), bodyY - 3, 1, pink);
+  g.drawPixel(X(5), bodyY, outline);
+  g.drawPixel(X(8), bodyY + 2, pink);
 }
 
 void drawHeart(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c) {
@@ -194,10 +414,34 @@ void drawFish(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c) {
   g.fillCircle(x - r / 2, y - 1, max(1, r / 8), pal::white);
 }
 
+void drawRoundDisk(lgfx::LovyanGFX& g, int x, int y, int radius, uint16_t color) {
+  // Use the same distance test on both axes for a symmetric pixel silhouette.
+  const int limit = (2 * radius + 1) * (2 * radius + 1);
+  int half = radius;
+  g.startWrite();
+  for (int dy = 0; dy <= radius; ++dy) {
+    while (4 * (half * half + dy * dy) > limit) --half;
+    g.drawFastHLine(x - half, y + dy, 2 * half + 1, color);
+    if (dy) g.drawFastHLine(x - half, y - dy, 2 * half + 1, color);
+  }
+  g.endWrite();
+}
+
 void drawBall(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c) {
-  g.fillCircle(x, y, r, c);
-  g.fillArc(x, y, r, 0, 290, 340, pal::white);  // beach-ball wedges
-  g.fillArc(x, y, r, 0, 110, 160, pal::white);
+  drawRoundDisk(g, x, y, r, pal::ink);
+  drawRoundDisk(g, x, y, r - 1, c);
+  const int inner = r - 1;
+  // Opposing white beach-ball panels, clipped to the inner circle.
+  g.startWrite();
+  for (int dy = 1; dy <= inner; ++dy) {
+    for (int dx = 1; dx <= inner; ++dx) {
+      if (dx * dx + dy * dy <= inner * inner && dx <= 2 * dy && dy <= 2 * dx) {
+        g.drawPixel(x + dx, y - dy, pal::white);
+        g.drawPixel(x - dx, y + dy, pal::white);
+      }
+    }
+  }
+  g.endWrite();
 }
 
 void drawBolt(lgfx::LovyanGFX& g, int x, int y, int r, uint16_t c) {

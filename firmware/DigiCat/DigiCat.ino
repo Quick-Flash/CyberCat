@@ -10,6 +10,10 @@
  * Hold your finger on the screen while the splash is shown to calibrate again.
  */
 #include <Preferences.h>
+#include <WiFi.h>
+#include <WiFiManager.h>
+#include <esp_wifi.h>
+#include <sys/time.h>
 #include "config.h"
 #include "display.h"
 #include "art.h"
@@ -18,7 +22,135 @@
 
 LGFX lcd;
 Pet pet;
-Ui ui(lcd, pet);
+static void configureWiFi();
+static void recalibrateTouch();
+static void clearDeviceSettings();
+Ui ui(lcd, pet, configureWiFi, recalibrateTouch, clearDeviceSettings);
+
+struct SavedWiFi {
+  char ssid[33];
+  char password[65];
+};
+
+static void connectSavedWiFi() {
+  Preferences prefs;
+  SavedWiFi saved{};
+  if (prefs.begin("digicat-wifi", true) &&
+      prefs.getBytesLength("station") == sizeof(saved) &&
+      prefs.getBytes("station", &saved, sizeof(saved)) == sizeof(saved) && saved.ssid[0]) {
+    saved.ssid[32] = '\0';
+    saved.password[64] = '\0';
+    prefs.end();
+    WiFi.begin(saved.ssid, saved.password);
+    return;
+  }
+  prefs.end();
+  WiFi.begin();  // use the ESP32's existing station configuration on upgrade
+}
+
+static void saveConnectedWiFi() {
+  wifi_config_t station{};
+  if (esp_wifi_get_config(WIFI_IF_STA, &station) != ESP_OK || !station.sta.ssid[0]) return;
+  SavedWiFi saved{};
+  memcpy(saved.ssid, station.sta.ssid, sizeof(station.sta.ssid));
+  memcpy(saved.password, station.sta.password, sizeof(station.sta.password));
+  Preferences prefs;
+  if (prefs.begin("digicat-wifi", false)) {
+    SavedWiFi previous{};
+    const bool unchanged = prefs.getBytesLength("station") == sizeof(previous) &&
+                           prefs.getBytes("station", &previous, sizeof(previous)) == sizeof(previous) &&
+                           memcmp(&previous, &saved, sizeof(saved)) == 0;
+    if (!unchanged && prefs.putBytes("station", &saved, sizeof(saved)) == sizeof(saved)) Serial.println("[wifi] saved");
+    prefs.end();
+  }
+}
+
+static void setupWiFi(bool configure) {
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  if (!configure) {
+    connectSavedWiFi();
+    return;
+  }
+
+  char password[9];
+  snprintf(password, sizeof(password), "%08lx", (unsigned long)esp_random());
+  lcd.fillScreen(pal::paper);
+  lcd.setFont(&fonts::Font2);
+  lcd.setTextDatum(textdatum_t::middle_center);
+  lcd.setTextColor(pal::ink);
+  lcd.drawString("Join Wi-Fi: DigiCat Setup", lcd.width() / 2, 112);
+  lcd.drawString("Password:", lcd.width() / 2, 146);
+  lcd.drawString(password, lcd.width() / 2, 166);
+  lcd.drawString("Open 192.168.4.1", lcd.width() / 2, 200);
+  lcd.setBrightness(BRIGHTNESS_ACTIVE);
+  const int cancelY = 250;
+  lcd.fillRoundRect(14, cancelY, lcd.width() - 28, 48, 8, pal::red);
+  lcd.setTextColor(pal::white);
+  lcd.drawString("Cancel", lcd.width() / 2, cancelY + 24);
+
+  WiFiManager portal;
+  portal.setDebugOutput(false);
+  portal.setConfigPortalBlocking(false);
+  portal.setSaveConnectTimeout(5);
+  portal.setConnectTimeout(20);
+  portal.startConfigPortal("DigiCat Setup", password);
+  bool released = false;
+  const uint32_t started = millis();
+  while (portal.getConfigPortalActive() && millis() - started < 180000) {
+    int32_t x, y;
+    if (!lcd.getTouch(&x, &y)) released = true;
+    else if (released && x >= 14 && x < lcd.width() - 14 && y >= cancelY && y < cancelY + 48) break;
+    if (portal.process()) {
+      saveConnectedWiFi();
+      break;
+    }
+    delay(10);
+  }
+  if (portal.getConfigPortalActive()) portal.stopConfigPortal();
+  if (WiFi.status() != WL_CONNECTED) connectSavedWiFi();
+}
+
+static void updateNetworkClock() {
+  static bool wasConnected = false;
+  const bool connected = WiFi.status() == WL_CONNECTED;
+  if (connected && !wasConnected) {
+    saveConnectedWiFi();
+    configTzTime(ROOM_TIMEZONE, "pool.ntp.org", "time.nist.gov");
+  }
+  wasConnected = connected;
+}
+
+static void configureWiFi() {
+  setupWiFi(true);
+  if (WiFi.status() == WL_CONNECTED) configTzTime(ROOM_TIMEZONE, "pool.ntp.org", "time.nist.gov");
+}
+
+// USB clock setup accepts T followed by Unix seconds and a newline.
+static void updateClock() {
+  static char line[12];
+  static size_t length = 0;
+  while (Serial.available()) {
+    const char c = Serial.read();
+    if (c == '\r') continue;
+    if (c != '\n') {
+      if (length < sizeof(line)) line[length++] = c;
+      continue;
+    }
+    if (length == 1 && line[0] == '?') ui.logIdleStatus();
+    if (length == 11 && line[0] == 'T') {
+      line[11] = '\0';
+      char* end;
+      unsigned long seconds = strtoul(line + 1, &end, 10);
+      if (end == line + 11 && seconds >= 1700000000 && seconds <= 2147483647) {
+        timeval stamp{time_t(seconds), 0};
+        settimeofday(&stamp, nullptr);
+        Serial.println("[clock] set");
+      }
+    }
+    length = 0;
+  }
+}
 
 static void calibrateTouch(bool force) {
   Preferences prefs;
@@ -27,6 +159,8 @@ static void calibrateTouch(bool force) {
   if (!force && prefs.getBytes("cal", cal, sizeof(cal)) == sizeof(cal)) {
     lcd.setTouchCalibrate(cal);
   } else {
+    lgfx::touch_point_t point;
+    while (lcd.getTouchRaw(&point)) delay(10);
     lcd.fillScreen(pal::paper);
     lcd.setTextColor(pal::ink);
     lcd.setTextDatum(textdatum_t::middle_center);
@@ -39,6 +173,20 @@ static void calibrateTouch(bool force) {
     Serial.println("[touch] calibration saved");
   }
   prefs.end();
+}
+
+static void recalibrateTouch() { calibrateTouch(true); }
+
+static void clearDeviceSettings() {
+  for (const char* name : {"touch", "digicat-wifi", "backlight", "clock"}) {
+    Preferences prefs;
+    if (prefs.begin(name, false)) {
+      prefs.clear();
+      prefs.end();
+    }
+  }
+  WiFi.disconnect(true, true);
+  ESP.restart();
 }
 
 static void splash() {
@@ -58,6 +206,8 @@ static void splash() {
 
 void setup() {
   Serial.begin(115200);
+  setenv("TZ", ROOM_TIMEZONE, 1);
+  tzset();
   Serial.println("\nDigiCat v" DIGICAT_VERSION);
   randomSeed(esp_random());
 
@@ -66,19 +216,22 @@ void setup() {
   lcd.setBrightness(BRIGHTNESS_ACTIVE);
 
   splash();
-  bool held = false;
+  pinMode(0, INPUT_PULLUP);  // BOOT on supported ESP32 boards
+  bool configureWiFi = false;
   for (uint32_t t0 = millis(); millis() - t0 < 1500;) {
-    int32_t x, y;
-    if (lcd.getTouch(&x, &y)) held = true;
+    if (digitalRead(0) == LOW) configureWiFi = true;
     delay(20);
   }
-  calibrateTouch(held);
+  calibrateTouch(false);
+  setupWiFi(configureWiFi);
 
   pet.begin();
   ui.begin();
 }
 
 void loop() {
+  updateNetworkClock();
+  updateClock();
   pet.update();
   ui.update();
   pet.saveIfDue();
