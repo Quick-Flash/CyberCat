@@ -17,7 +17,8 @@ import java.util.Iterator;
 import java.util.List;
 
 // App limits for the Limits screen. Rust sends one JSON command and gets the new state back:
-// {"op":"get"|"apps"|"access"|"enable","on":bool|"set","package","session","daily"|"remove","package"}
+// {"op":"get"|"apps"|"access"|"enable","on":bool|"set","package","session","daily"|"goal","package","daily"|"remove","package"}
+// A limit warns and makes the cat sulk; a goal (a good app) makes the cat happier once a day when met.
 final class Limits {
     static String handle(CompanionActivity activity, String command) {
         try {
@@ -53,6 +54,14 @@ final class Limits {
                     UsageMonitor.apply(activity);
                     break;
                 }
+                case "goal": {
+                    int daily = request.getInt("daily");
+                    if (daily < 1 || daily > 1440) throw new IllegalArgumentException("Enter 1–1440 minutes for the daily goal");
+                    limits.put(request.getString("package"), new JSONObject().put("goal", daily));
+                    prefs.edit().putString("limits", limits.toString()).apply();
+                    UsageMonitor.apply(activity);
+                    break;
+                }
                 case "remove":
                     limits.remove(request.getString("package"));
                     prefs.edit().putString("limits", limits.toString()).apply();
@@ -74,14 +83,16 @@ final class Limits {
         JSONObject limits = new JSONObject(prefs.getString("limits", "{}"));
         boolean today = prefs.getLong("day", 0) == UsageMonitor.todayStart();
         JSONObject daily = today ? new JSONObject(prefs.getString("daily", "{}")) : new JSONObject();
+        JSONObject rewarded = UsageMonitor.rewardedToday(prefs);
         List<JSONObject> apps = new ArrayList<>();
         Iterator<String> keys = limits.keys();
         while (keys.hasNext()) {
             String name = keys.next();
             JSONObject limit = limits.getJSONObject(name);
-            apps.add(new JSONObject().put("package", name).put("label", label(context, name))
-                    .put("session", limit.optInt("session", 20)).put("daily", limit.optInt("daily", 60))
-                    .put("used", daily.optLong(name) / 60_000));
+            boolean goal = limit.has("goal");
+            apps.add(new JSONObject().put("package", name).put("label", label(context, name)).put("goal", goal)
+                    .put("session", limit.optInt("session", 20)).put("daily", goal ? limit.optInt("goal") : limit.optInt("daily", 60))
+                    .put("used", daily.optLong(name) / 60_000).put("met", rewarded.optBoolean(name)));
         }
         apps.sort((a, b) -> a.optString("label").compareToIgnoreCase(b.optString("label")));
         return new JSONObject().put("enabled", prefs.getBoolean("enabled", false))

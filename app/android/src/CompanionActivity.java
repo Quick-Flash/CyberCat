@@ -88,14 +88,31 @@ public class CompanionActivity extends ZguiActivity {
                 .build();
         manager.requestNetwork(request, new android.net.ConnectivityManager.NetworkCallback() {
             private boolean sent;
-            @Override public void onAvailable(android.net.Network network) {
-                if (sent) return;
+            // Start once the phone has an address on the hotspot; onAvailable comes before that.
+            @Override public void onLinkPropertiesChanged(android.net.Network network, android.net.LinkProperties link) {
+                boolean addressed = false;
+                for (android.net.LinkAddress address : link.getLinkAddresses()) {
+                    if (address.getAddress() instanceof java.net.Inet4Address) addressed = true;
+                }
+                android.util.Log.d("CyberCatSetup", "hotspot link " + link.getLinkAddresses() + " network " + network);
+                if (!addressed || sent) return;
                 sent = true;
                 android.net.ConnectivityManager.NetworkCallback self = this;
                 new Thread(() -> {
                     String outcome;
                     try {
-                        JSONObject pair = new JSONObject(fetch(network, "http://192.168.4.1/pair", null));
+                        // Android calls this before the phone has an address on the hotspot; retry
+                        // until it does.
+                        String answer = null;
+                        for (int attempt = 0; answer == null; attempt++) {
+                            try { answer = fetch(network, "http://192.168.4.1/pair", null); }
+                            catch (java.io.IOException notYet) {
+                                android.util.Log.w("CyberCatSetup", "pair attempt " + attempt + " failed", notYet);
+                                if (attempt >= 15) throw notYet;
+                                Thread.sleep(1000);
+                            }
+                        }
+                        JSONObject pair = new JSONObject(answer);
                         String deviceId = pair.getString("deviceId");
                         String token = pair.getString("token");
                         String body = "s=" + java.net.URLEncoder.encode(ssid, "UTF-8")
@@ -103,11 +120,15 @@ public class CompanionActivity extends ZguiActivity {
                         fetch(network, "http://192.168.4.1/wifisave", body);
                         outcome = "paired:" + deviceId + "#" + token;
                     } catch (Exception failure) {
+                        android.util.Log.w("CyberCatSetup", "setup failed", failure);
                         outcome = "Could not set up CyberCat: " + failure.getMessage();
                     }
                     manager.unregisterNetworkCallback(self);
                     report(outcome);
                 }).start();
+            }
+            @Override public void onLost(android.net.Network network) {
+                android.util.Log.w("CyberCatSetup", "hotspot lost " + network);
             }
             @Override public void onUnavailable() {
                 report("Could not join " + SETUP_SSID + ". On CyberCat, open Options and tap Set up Wi-Fi first.");

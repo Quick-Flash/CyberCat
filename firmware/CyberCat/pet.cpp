@@ -198,6 +198,13 @@ void Pet::annoy(uint8_t loveLoss) {
   save();
 }
 
+void Pet::cheer(uint8_t loveGain) {
+  auto& love = _house.affection[_house.selected];
+  love = min(100, int(love) + loveGain);
+  changed(true);
+  save();
+}
+
 Social Pet::meet(uint8_t other, uint8_t roll) const {
   if (other >= count() || other == selected()) return Social::None;
   int stress = 0;

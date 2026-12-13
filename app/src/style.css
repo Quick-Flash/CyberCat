@@ -22,7 +22,7 @@
 .portrait-empty { width: 200px; height: 200px; margin: 0 auto 4px; border-radius: 14px; background: var(--cc-portrait); }
 .portrait-pixels { display: block; width: 200px; height: 200px; margin: 0 auto 4px; border-radius: 14px; image-rendering: pixelated; }
 .meter { display: flex; align-items: center; gap: 10px; }
-.stat-icon { display: block; width: 30px; height: 30px; flex-shrink: 0; image-rendering: pixelated; }
+.stat-icon { display: block; width: 30px; height: 30px; flex-shrink: 0; }
 .meter-label { width: 58px; font-size: 14px; font-weight: 600; }
 .meter-track { flex: 1; height: 10px; border-radius: 6px; background: var(--cc-track); overflow: hidden; }
 .meter-fill { height: 10px; border-radius: 6px; }

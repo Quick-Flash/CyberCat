@@ -31,11 +31,12 @@ jar cf "$work/scanner.jar" -C "$work/java" dev/cybercat
 "$build_tools/d8" --lib "$android_jar" --min-api 26 --output "$work/dex" "$zgui_dex" "$work/scanner.jar"
 cp "$target_dir/$triple/$profile/libcybercat_companion.so" "$work/lib/arm64-v8a/"
 "$ndk_tools/llvm-strip" "$work/lib/arm64-v8a/libcybercat_companion.so"
-# CI sets the release version; local builds keep the manifest values.
-sed -e "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"${CYBERCAT_VERSION_CODE:-1}\"/" \
-    -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"${CYBERCAT_VERSION_NAME:-0.1.0}\"/" \
+# Same version scheme as CI, so local and GitHub builds install over each other.
+code="${CYBERCAT_VERSION_CODE:-$((1000 + $(git rev-list --count HEAD)))}"
+sed -e "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$code\"/" \
+    -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"${CYBERCAT_VERSION_NAME:-1.0.0-dev.$code}\"/" \
     android/AndroidManifest.xml > "$work/AndroidManifest.xml"
-"$build_tools/aapt" package -f -M "$work/AndroidManifest.xml" -I "$android_jar" -F "$work/cybercat.apk"
+"$build_tools/aapt" package -f -M "$work/AndroidManifest.xml" -S android/res -I "$android_jar" -F "$work/cybercat.apk"
 python3 - "$work" <<'PY'
 import pathlib, sys, zipfile
 root = pathlib.Path(sys.argv[1])
@@ -46,12 +47,18 @@ PY
 mkdir -p build
 output="$PWD/build/cybercat-companion.apk"
 "$build_tools/zipalign" -f -P 16 4 "$work/cybercat.apk" "$output"
-# Release builds sign with CYBERCAT_KEYSTORE and CYBERCAT_KEYSTORE_PASSWORD; updates need the same key.
-keystore="${CYBERCAT_KEYSTORE:-$PWD/build/debug.keystore}"
-password="${CYBERCAT_KEYSTORE_PASSWORD:-android}"
-if [[ -z "${CYBERCAT_KEYSTORE:-}" && ! -f "$keystore" ]]; then
-    (umask 077; keytool -genkeypair -keystore "$keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' >/dev/null 2>&1)
+# One signing key for every build, as in Roamlog: .private/signing/ (ignored by Git), and the
+# same key in CI secrets. Android installs updates only over an APK signed with the same key.
+signing="$(cd .. && pwd)/.private/signing"
+keystore="${CYBERCAT_KEYSTORE:-$signing/cybercat.keystore}"
+if [[ -z "${CYBERCAT_KEYSTORE_PASSWORD:-}" && ! -f "$keystore" ]]; then
+    mkdir -p "$signing"
+    (umask 077; openssl rand -hex 24 | tr -d '\n' > "$keystore.password")
+    keytool -genkeypair -keystore "$keystore" -storepass "$(cat "$keystore.password")" -keypass "$(cat "$keystore.password")" \
+        -alias cybercat -keyalg RSA -keysize 4096 -validity 36500 -dname 'CN=CyberCat' >/dev/null 2>&1
+    chmod 600 "$keystore"
 fi
+password="${CYBERCAT_KEYSTORE_PASSWORD:-$(cat "$keystore.password")}"
 "$build_tools/apksigner" sign --ks "$keystore" --ks-pass "pass:$password" "$output"
 "$build_tools/apksigner" verify "$output"
 echo "$output"

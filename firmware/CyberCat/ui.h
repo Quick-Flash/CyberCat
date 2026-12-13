@@ -157,6 +157,9 @@ class Ui {
 #endif
   uint32_t _seenRevision = 0;
   uint32_t _phoneSince = 0;
+  uint32_t _proudUntil = 0;  // a good app's goal was met on the phone
+  static constexpr uint32_t PROUD_MS = 2 * 60 * 1000UL;
+  static constexpr uint8_t GOAL_LOVE = 15;
   static constexpr uint32_t PHONE_LOVE_MS = 5 * 60 * 1000UL;
   bool     _shownSick = false;
   int8_t   _shownPct[5] = {-1, -1, -1, -1, -1};

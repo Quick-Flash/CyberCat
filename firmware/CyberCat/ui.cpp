@@ -9,8 +9,10 @@
 #include <WiFi.h>
 #include "local_status.h"
 static bool phoneAgitated() { return phoneOverLimit(); }
+static bool phoneGoalMet() { return takePhoneGoal(); }
 #else
 static bool phoneAgitated() { return false; }
+static bool phoneGoalMet() { return false; }
 #endif
 
 namespace {
@@ -620,6 +622,11 @@ void Ui::update() {
     } else {
       _phoneSince = 0;
     }
+    if (phoneGoalMet()) {
+      _pet.cheer(GOAL_LOVE);
+      _proudUntil = now + PROUD_MS;
+    }
+    if (_proudUntil && int32_t(_proudUntil - now) <= 0) _proudUntil = 0;
     if (_pet.revision() != _seenRevision) {
       if (_familyRoom) {
         const uint8_t cat = _pet.selected();
@@ -2220,6 +2227,11 @@ void Ui::renderStage() {
     pose.eyes = CatPose::Eyes::Sad;
     pose.mouth = CatPose::Mouth::Frown;
     pose.blush = false;
+  } else if (!asleep && _proudUntil) {
+    // A good app's goal was met: proud and happy for a while.
+    pose.eyes = CatPose::Eyes::Happy;
+    pose.mouth = CatPose::Mouth::Smile;
+    pose.blush = true;
   }
   if (now < _blinkUntil && pose.eyes != CatPose::Eyes::Happy) pose.eyes = CatPose::Eyes::Closed;
   if ((asleep && _settle > 0.18f && _settle < 0.48f) ||
@@ -2487,7 +2499,8 @@ void Ui::drawRoomHud(uint32_t now) {
   const uint32_t angryUntil = _interactions[_pet.selected()].angryUntil;
   const bool angry = resting && angryUntil && int32_t(angryUntil - now) > 0;
   const bool phone = phoneAgitated() && !_pet.sleeping(_pet.selected());
-  if (resting || justDone || wish != Wish::None || phone) {
+  const bool proud = _proudUntil && !phone && !_pet.sleeping(_pet.selected());
+  if (resting || justDone || wish != Wish::None || phone || proud) {
     _stage.fillRoundRect(123, HUD_H + 1, 113, 20, 6, resting ? rgb(248, 213, 218) : pal::paper);
     _stage.setTextColor(pal::ink);
     char visit[22];
@@ -2495,7 +2508,7 @@ void Ui::drawRoomHud(uint32_t now) {
       snprintf(visit, sizeof(visit), "Visit %s", _pet.name(_visitTarget[_pet.selected()]));
       _stage.setFont(&fonts::Font0);
     }
-    _stage.drawString(angry ? "Angry" : phone ? "Too much phone" : resting ? "Needs a break" : justDone ? "Wish fulfilled" :
+    _stage.drawString(angry ? "Angry" : phone ? "Too much phone" : proud ? "Proud of you" : resting ? "Needs a break" : justDone ? "Wish fulfilled" :
                       wish == Wish::Visit ? visit : WISH_LABELS[static_cast<uint8_t>(wish)], 179, HUD_H + 11);
     _stage.setFont(&fonts::Font2);
   }

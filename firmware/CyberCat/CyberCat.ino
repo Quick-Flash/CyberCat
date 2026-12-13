@@ -112,6 +112,7 @@ static void setupWiFi(bool configure) {
     });
   });
 #endif
+  Serial.printf("[wifi] setup portal, heap %u free, %u largest\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   portal.startConfigPortal(SETUP_WIFI_SSID, SETUP_WIFI_PASSWORD);
   bool released = false, saved = false;
   const uint32_t started = millis();
@@ -247,6 +248,9 @@ void setup() {
   lcd.init();
   lcd.setRotation(SCREEN_ROTATION);
   lcd.setBrightness(BRIGHTNESS_ACTIVE);
+#ifdef CYBERCAT_LOCAL_STATUS
+  reserveLocalStatus();
+#endif
 
   splash();
   pinMode(0, INPUT_PULLUP);  // BOOT on supported ESP32 boards
@@ -263,6 +267,7 @@ void setup() {
 #ifdef CYBERCAT_LOCAL_STATUS
   beginLocalStatus(pet);
   beginBleStatus(pet);
+  Serial.printf("[heap] %u free, %u largest\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 #endif
 }
 

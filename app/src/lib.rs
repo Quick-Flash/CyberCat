@@ -1,3 +1,4 @@
+#[allow(dead_code)] // generated: every theme colour, used or not
 mod design;
 #[cfg(target_os = "android")]
 mod scanner;
@@ -483,12 +484,12 @@ fn Companion() -> impl IntoView {
                 scroll(class="page") {
                     column(class="screen") {
                         if move ||tab.get() == 0 { Cats(tick=tick,tab=tab) }
-                        else { if move ||tab.get() == 1 { Limits() } else { Settings() } }
+                        else { if move ||tab.get() == 1 { Limits(token=state.token) } else { Settings() } }
                     }
                 }
                 row(class="tabs") {
                     Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 0,on:click=move |_|tab.set(0)) {"My Cats"}
-                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 1,on:click=move |_|tab.set(1)) {"Limits"}
+                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 1,on:click=move |_|tab.set(1)) {"Apps"}
                     Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 2,on:click=move |_|tab.set(2)) {"Settings"}
                 }
             }
@@ -710,8 +711,15 @@ struct LimitApp {
     package: String,
     label: String,
     session: u32,
+    /// The daily limit, or for a goal the daily goal.
     daily: u32,
     used: u32,
+    /// A good app: using it makes the cat happier.
+    #[serde(default)]
+    goal: bool,
+    /// The goal was met and the cat heard about it today.
+    #[serde(default)]
+    met: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -736,22 +744,23 @@ fn limits_command(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal
 
 #[cfg(target_os = "android")]
 #[component]
-fn Limits() -> impl IntoView {
+fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
     let message = use_local_context::<State>().expect("app state").message;
     let limits = RwSignal::new_local(LimitsState::default());
     limits_command(limits, message, serde_json::json!({"op": "get"}));
     // Picks up Usage Access granted in Android settings and today's minutes.
     let timer = set_interval(Duration::from_secs(3), move || limits_command(limits, message, serde_json::json!({"op": "get"})));
     on_cleanup_local(move || drop(timer));
-    let picking = RwSignal::new_local(false);
+    // Some(true) while picking a good app, Some(false) while picking a limit.
+    let picking = RwSignal::new_local(None::<bool>);
     let choices = RwSignal::new_local(Vec::<Launchable>::new());
     let filter = RwSignal::new_local(String::new());
-    let open_picker = move || {
+    let open_picker = move |goal: bool| {
         match scanner::limits(r#"{"op":"apps"}"#).and_then(|json| serde_json::from_str::<Vec<Launchable>>(&json).map_err(|error| error.to_string())) {
             Ok(apps) => {
                 choices.set(apps);
                 filter.set(String::new());
-                picking.set(true);
+                picking.set(Some(goal));
             }
             Err(error) => message.set(error),
         }
@@ -767,10 +776,19 @@ fn Limits() -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     };
-    let rows = move || limits.with(|l| l.apps.iter().map(|app| (app.package.clone(), app.label.clone(), app.session, app.daily)).collect::<Vec<_>>());
+    let rows = move |goal: bool| {
+        limits.with(|l| {
+            l.apps.iter().filter(|app| app.goal == goal).map(|app| (app.package.clone(), app.label.clone(), app.session, app.daily, app.goal)).collect::<Vec<_>>()
+        })
+    };
+    let has_goals = move || limits.with(|l| l.apps.iter().any(|app| app.goal));
+    let has_limits = move || limits.with(|l| l.apps.iter().any(|app| !app.goal));
     view! {
-        text(class="title") {"App limits"}
-        text(class="connection") {"Get a reminder when you spend too long in an app. A paired cat sulks until you stop."}
+        text(class="title") {"Apps"}
+        text(class="connection") {"Too long in a limited app and your cat sulks. Time in a good app, like reading or learning, makes it happier."}
+        if move ||token.with(Option::is_none) {
+            text(class="callout") {"Your cat can't hear about apps yet. Set it up once from Settings → Set up a CyberCat."}
+        }
         if move ||!message.with(String::is_empty) {
             text(class="message") {{move ||message.get()}}
         }
@@ -781,7 +799,7 @@ fn Limits() -> impl IntoView {
             } else {
                 row(class="toggle-row") {
                     column(class="grow") {
-                        text(class="section") {{move ||if limits.with(|l| l.enabled) {"Reminders on"} else {"Reminders off"}}}
+                        text(class="section") {{move ||if limits.with(|l| l.enabled) {"Tracking on"} else {"Tracking off"}}}
                         text(class="hint") {"Checks only while the screen is on."}
                     }
                     Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_| {
@@ -791,24 +809,43 @@ fn Limits() -> impl IntoView {
                 }
             }
         }
-        for row in move ||rows(), key=|row: &(String, String, u32, u32)|row.clone() {
-            LimitRow(limits=limits,message=message,package=row.0,label=row.1,session=row.2,daily=row.3)
+        text(class="section") {"Limits"}
+        if move ||!has_limits() {
+            text(class="hint") {"No limits yet."}
         }
-        if move ||!picking.get() {
-            Button(variant=ButtonVariant::Secondary,on:click=move |_|open_picker()) {"Add an app"}
+        for row in move ||rows(false), key=|row: &(String, String, u32, u32, bool)|row.clone() {
+            LimitRow(limits=limits,message=message,package=row.0,label=row.1,session=row.2,daily=row.3,goal=row.4)
+        }
+        text(class="section") {"Good apps"}
+        if move ||!has_goals() {
+            text(class="hint") {"No good apps yet. Pick one you want to use more, and a daily goal."}
+        }
+        for row in move ||rows(true), key=|row: &(String, String, u32, u32, bool)|row.clone() {
+            LimitRow(limits=limits,message=message,package=row.0,label=row.1,session=row.2,daily=row.3,goal=row.4)
+        }
+        if move ||picking.get().is_none() {
+            row(class="button-row") {
+                Button(variant=ButtonVariant::Secondary,on:click=move |_|open_picker(false)) {"Add a limit"}
+                Button(variant=ButtonVariant::Secondary,on:click=move |_|open_picker(true)) {"Add a good app"}
+            }
         } else {
             column(class="card") {
                 row(class="toggle-row") {
-                    text(class="section grow") {"Add an app"}
-                    Button(variant=ButtonVariant::Ghost,class="fit",on:click=move |_|picking.set(false)) {"Done"}
+                    text(class="section grow") {{move ||if picking.get() == Some(true) {"Add a good app"} else {"Add a limit"}}}
+                    Button(variant=ButtonVariant::Ghost,class="fit",on:click=move |_|picking.set(None)) {"Done"}
                 }
                 Input(value=filter,label="Search apps",placeholder="Search apps")
                 for app in move ||shown(), key=|app: &Launchable|app.package.clone() {
                     Button(variant=ButtonVariant::Ghost,class="app-choice",on:click={
                         let package = app.package.clone();
                         move |_| {
-                            limits_command(limits, message, serde_json::json!({"op": "set", "package": package, "session": 20, "daily": 60}));
-                            picking.set(false);
+                            let command = if picking.get_untracked() == Some(true) {
+                                serde_json::json!({"op": "goal", "package": package, "daily": 20})
+                            } else {
+                                serde_json::json!({"op": "set", "package": package, "session": 20, "daily": 60})
+                            };
+                            limits_command(limits, message, command);
+                            picking.set(None);
                         }
                     }) {{app.label.clone()}}
                 }
@@ -819,7 +856,8 @@ fn Limits() -> impl IntoView {
 
 #[cfg(not(target_os = "android"))]
 #[component]
-fn Limits() -> impl IntoView {
+fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
+    let _ = token;
     view! { text(class="hint") {"App limits run on Android."} }
 }
 
@@ -832,19 +870,33 @@ fn LimitRow(
     label: String,
     session: u32,
     daily: u32,
+    goal: bool,
 ) -> impl IntoView {
     let session_text = RwSignal::new_local(session.to_string());
     let daily_text = RwSignal::new_local(daily.to_string());
     let used_package = package.clone();
-    let used = move || limits.with(|l| l.apps.iter().find(|app| app.package == used_package).map_or(0, |app| app.used));
+    let state = Memo::new(move |_| limits.with(|l| l.apps.iter().find(|app| app.package == used_package).map_or((0, false), |app| (app.used, app.met))));
+    let used = move || state.get().0;
     let save_package = package.clone();
     let remove_package = package;
     view! {
         column(class="card") {
             row(class="toggle-row") {
                 text(class="section grow") {{label}}
-                text(class="hint") {{move ||format!("{} min today", used())}}
+                text(class="hint") {{move ||if !goal {
+                    format!("{} min today", used())
+                } else if state.get().1 {
+                    "Goal met today".to_string()
+                } else {
+                    format!("{} of {} min today", used().min(daily), daily)
+                }}}
             }
+            if move ||goal {
+                column(class="field") {
+                    text(class="field-label") {"Daily goal (min)"}
+                    Input(value=daily_text,label="Minutes per day",placeholder="20")
+                }
+            } else {
             row(class="button-row") {
                 column(class="field") {
                     text(class="field-label") {"Per session (min)"}
@@ -855,10 +907,21 @@ fn LimitRow(
                     Input(value=daily_text,label="Minutes per day",placeholder="60")
                 }
             }
+            }
             row(class="button-row") {
                 Button(variant=ButtonVariant::Secondary,on:click=move |_| limits_command(limits, message, serde_json::json!({"op": "remove", "package": remove_package}))) {"Remove"}
                 Button(on:click=move |_| {
                     let parse = |text: String| text.trim().parse::<u32>().ok().filter(|minutes| (1..=1440).contains(minutes));
+                    if goal {
+                        match parse(daily_text.get_untracked()) {
+                            Some(daily) => {
+                                message.set(String::new());
+                                limits_command(limits, message, serde_json::json!({"op": "goal", "package": save_package, "daily": daily}));
+                            }
+                            None => message.set("Enter 1–1440 minutes for the daily goal".into()),
+                        }
+                        return;
+                    }
                     match (parse(session_text.get_untracked()), parse(daily_text.get_untracked())) {
                         (Some(session), Some(daily)) => {
                             message.set(String::new());
@@ -911,10 +974,9 @@ fn CatCard(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<H
     }
 }
 
-/// A stat icon exactly as the board draws it: its bitmap layers in its colours, scaled up
-/// without smoothing, the same way cat portraits are.
-fn icon_image(layers: &[design::Layer], stat: [u8; 3]) -> ImageBytes {
-    const SCALE: u32 = 8;
+/// A stat icon exactly as the board draws it: its bitmap layers in its colours, one square per
+/// board pixel. A vector drawing stays sharp at any size, where a scaled image would be smoothed.
+fn icon_svg(layers: &[design::Layer], stat: [u8; 3]) -> String {
     let side = design::ICON_SIZE;
     let mut pixels = vec![[0.0f32; 4]; side * side];
     for layer in layers {
@@ -931,24 +993,28 @@ fn icon_image(layers: &[design::Layer], stat: [u8; 3]) -> ImageBytes {
             pixel[3] = alpha + pixel[3] * (1.0 - alpha);
         }
     }
-    let mut image = image::RgbaImage::new(side as u32 * SCALE, side as u32 * SCALE);
+    // One path per colour, so squares of a colour join without seams.
+    let mut paths: Vec<(String, String)> = Vec::new();
     for (index, pixel) in pixels.iter().enumerate() {
         let alpha = pixel[3];
-        let rgba = if alpha > 0.0 {
-            image::Rgba([(pixel[0] / alpha) as u8, (pixel[1] / alpha) as u8, (pixel[2] / alpha) as u8, (alpha * 255.0).round() as u8])
-        } else {
-            image::Rgba([0, 0, 0, 0])
-        };
-        let (x, y) = ((index % side) as u32 * SCALE, (index / side) as u32 * SCALE);
-        for dy in 0..SCALE {
-            for dx in 0..SCALE {
-                image.put_pixel(x + dx, y + dy, rgba);
-            }
+        if alpha <= 0.0 {
+            continue;
+        }
+        let paint = format!(
+            "fill=\"#{:02x}{:02x}{:02x}\" fill-opacity=\"{:.2}\"",
+            (pixel[0] / alpha) as u8,
+            (pixel[1] / alpha) as u8,
+            (pixel[2] / alpha) as u8,
+            alpha
+        );
+        let square = format!("M{} {}h1v1h-1z", index % side, index / side);
+        match paths.iter_mut().find(|path| path.0 == paint) {
+            Some(path) => path.1.push_str(&square),
+            None => paths.push((paint, square)),
         }
     }
-    let mut png = std::io::Cursor::new(Vec::new());
-    let _ = image::DynamicImage::ImageRgba8(image).write_to(&mut png, image::ImageFormat::Png);
-    ImageBytes::new(png.into_inner())
+    let body: String = paths.iter().map(|(paint, d)| format!("<path d=\"{d}\" {paint}/>")).collect();
+    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {side} {side}\">{body}</svg>")
 }
 
 #[derive(Clone, Copy)]
@@ -973,8 +1039,8 @@ fn Meter(
         StatKind::Health => ("Health", &design::HEALTH_ICON, design::HEALTH),
         StatKind::Love => ("Love", &design::LOVE_ICON, design::LOVE),
     };
-    let icon = icon_image(layers, color);
-    let alert_icon = icon_image(layers, design::CRITICAL);
+    let icon = icon_svg(layers, color);
+    let alert_icon = icon_svg(layers, design::CRITICAL);
     let cat = move || status.with(|state| state.as_ref().and_then(|state| state.cats.get(index)).cloned());
     let value = move || {
         cat().map_or(0, |cat| match kind {
@@ -995,7 +1061,7 @@ fn Meter(
     };
     view! {
         row(class="meter") {
-            {zgui::elements::image().class("stat-icon").src(Signal::derive_local(move ||Some(if health_alert() {alert_icon.url()} else {icon.url()}))).alt(Some(label.to_string())).into_view()}
+            {move ||zgui::elements::vector().class("stat-icon").document(if health_alert() {&alert_icon} else {&icon}).into_view()}
             text(class="meter-label") {{label}}
             box(class="meter-track") {box(class="meter-fill",class:level-good=good,class:level-low=low,class:level-critical=critical,style=Signal::derive_local(move ||Some(format!("width: {}%;",value())))) {}}
             text(class="meter-value") {{move ||format!("{}%",value())}}

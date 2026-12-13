@@ -14,6 +14,10 @@ WebServer server(80);
 bool started = false;
 const Pet* currentPet = nullptr;
 uint32_t overUntil = 0;
+bool goalPending = false;
+constexpr int PORTRAIT_SIDE = 96;
+// Reserved at boot: once Bluetooth is running there is no 18 KB block left to borrow.
+LGFX_Sprite portraitSprite;
 constexpr uint32_t OVER_HOLD_MS = 120000;  // the phone refreshes every 15 s while over
 
 void limit() {
@@ -22,7 +26,9 @@ void limit() {
     server.send(403, "text/plain", "Wrong pairing token");
     return;
   }
-  overUntil = server.arg("over") == "1" ? millis() + OVER_HOLD_MS : 0;
+  // goal=1: a good app reached its daily goal (sent once a day). Otherwise over=0|1.
+  if (server.arg("goal") == "1") goalPending = true;
+  else overUntil = server.arg("over") == "1" ? millis() + OVER_HOLD_MS : 0;
   server.send(204);
 }
 
@@ -44,13 +50,12 @@ void portrait(const Pet& pet) {
     server.send(404, "text/plain", "Unknown cat");
     return;
   }
-  constexpr int width = 96, height = 96;
-  LGFX_Sprite sprite;
-  sprite.setColorDepth(16);
-  if (!sprite.createSprite(width, height)) {
+  constexpr int width = PORTRAIT_SIDE, height = PORTRAIT_SIDE;
+  if (!portraitSprite.getBuffer()) {
     server.send(503, "text/plain", "Portrait unavailable");
     return;
   }
+  LGFX_Sprite& sprite = portraitSprite;
   sprite.fillSprite(pal::paper);
   renderCatPortrait(sprite, pet, cat);
   server.setContentLength(width * height * 2);
@@ -68,6 +73,11 @@ void portrait(const Pet& pet) {
   }
 }
 }  // namespace
+
+void reserveLocalStatus() {
+  portraitSprite.setColorDepth(16);
+  portraitSprite.createSprite(PORTRAIT_SIDE, PORTRAIT_SIDE);
+}
 
 void beginLocalStatus(const Pet& pet) {
   if (WiFi.status() != WL_CONNECTED) return;
@@ -140,6 +150,12 @@ const char* pairingToken() {
 }
 
 bool phoneOverLimit() { return overUntil && int32_t(overUntil - millis()) > 0; }
+
+bool takePhoneGoal() {
+  const bool pending = goalPending;
+  goalPending = false;
+  return pending;
+}
 
 void updateLocalStatus(const Pet& pet) {
   if (!started && WiFi.status() == WL_CONNECTED) {

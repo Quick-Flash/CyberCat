@@ -112,6 +112,7 @@ class Pet {
   uint8_t affection() const { return affection(selected()); }
   uint8_t affection(uint8_t cat) const { return _house.affection[cat]; }
   void annoy(uint8_t loveLoss = 2);
+  void cheer(uint8_t loveGain);
   Social meet(uint8_t other, uint8_t roll) const;
   void finishVisit(uint8_t other, Social action);
   int8_t bond(uint8_t a, uint8_t b) const { return _house.bonds[a][b]; }

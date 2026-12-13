@@ -23,6 +23,8 @@ import java.util.Calendar;
 
 public class UsageMonitor extends Service {
     static final String CHANNEL = "app-limits";
+    // Heads-up: a reminder you can miss is no reminder.
+    static final String ALERTS = "app-limit-alerts";
     static final String PREFS = "app-limits";
     static final String BOARD = "board";
     private boolean reportedOver = false;
@@ -59,8 +61,9 @@ public class UsageMonitor extends Service {
         super.onCreate();
         NotificationManager notifications = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "App limits", NotificationManager.IMPORTANCE_DEFAULT));
+        notifications.createNotificationChannel(new NotificationChannel(ALERTS, "App limit reminders", NotificationManager.IMPORTANCE_HIGH));
         Notification ongoing = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("App limits active")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("App limits and goals active")
                 .setContentText("Tracking selected apps while screen is on").setOngoing(true).build();
         startForeground(441, ongoing);
         IntentFilter filter = new IntentFilter();
@@ -105,7 +108,6 @@ public class UsageMonitor extends Service {
             long sessionStart = prefs.getLong("sessionStart", 0);
             long accountedUntil = savedDay == day ? prefs.getLong("accountedUntil", day) : day;
             boolean sessionNotified = prefs.getBoolean("sessionNotified", false);
-            JSONObject dailyNotified = savedDay == day ? new JSONObject(prefs.getString("dailyNotified", "{}")) : new JSONObject();
             UsageEvents events = usage.queryEvents(Math.max(day, cursor + 1), now);
             if (events == null) return;
             UsageEvents.Event event = new UsageEvents.Event();
@@ -116,7 +118,6 @@ public class UsageMonitor extends Service {
                     String next = event.getPackageName();
                     if (!next.equals(active)) {
                         account(daily, active, accountedUntil, event.getTimeStamp(), day);
-                        sessionNotified = checkLimits(limits, daily, dailyNotified, active, sessionStart, event.getTimeStamp(), sessionNotified);
                         active = next;
                         sessionStart = event.getTimeStamp();
                         accountedUntil = event.getTimeStamp();
@@ -124,7 +125,6 @@ public class UsageMonitor extends Service {
                     }
                 } else if (type == UsageEvents.Event.SCREEN_NON_INTERACTIVE) {
                     account(daily, active, accountedUntil, event.getTimeStamp(), day);
-                    sessionNotified = checkLimits(limits, daily, dailyNotified, active, sessionStart, event.getTimeStamp(), sessionNotified);
                     active = "";
                     accountedUntil = event.getTimeStamp();
                     sessionStart = 0;
@@ -133,73 +133,128 @@ public class UsageMonitor extends Service {
             }
             account(daily, active, accountedUntil, now, day);
             accountedUntil = now;
-            sessionNotified = checkLimits(limits, daily, dailyNotified, active, sessionStart, now, sessionNotified);
+            sessionNotified = checkLimits(limits, daily, active, sessionStart, now, sessionNotified);
             reportToCat(overLimit(limits, daily, active, sessionStart, now));
+            checkGoals(prefs, limits, daily);
             android.util.Log.d("CyberCatUsage", "active=" + active + " sessionMs=" + (now - sessionStart) + " dailyMs=" + daily.optLong(active));
             prefs.edit().putLong("day", day).putLong("cursor", now)
                     .putString("active", active).putLong("sessionStart", sessionStart)
                     .putLong("accountedUntil", accountedUntil)
                     .putBoolean("sessionNotified", sessionNotified)
-                    .putString("daily", daily.toString())
-                    .putString("dailyNotified", dailyNotified.toString()).apply();
+                    .putString("daily", daily.toString()).apply();
         } catch (Exception error) { android.util.Log.e("CyberCatUsage", "usage check failed", error); }
     }
 
-    private boolean checkLimits(JSONObject limits, JSONObject daily, JSONObject dailyNotified, String active,
+    private boolean checkLimits(JSONObject limits, JSONObject daily, String active,
                                 long sessionStart, long now, boolean sessionNotified) throws Exception {
         if (!limits.has(active)) return sessionNotified;
         JSONObject limit = limits.getJSONObject(active);
+        if (limit.has("goal")) return sessionNotified;
         long sessionLimit = limit.optLong("session", 0) * 60_000;
         long dailyLimit = limit.optLong("daily", 0) * 60_000;
-        if (sessionLimit > 0 && !sessionNotified && now - sessionStart >= sessionLimit) {
-            notifyLimit(active, "session");
-            sessionNotified = true;
-        }
-        if (dailyLimit > 0 && !dailyNotified.optBoolean(active) && daily.optLong(active) >= dailyLimit) {
+        // One reminder per visit, for whichever limit it reached; opening the app again reminds again.
+        if (sessionNotified || sessionStart == 0) return sessionNotified;
+        if (dailyLimit > 0 && daily.optLong(active) >= dailyLimit) {
             notifyLimit(active, "daily");
-            dailyNotified.put(active, true);
+            return true;
         }
-        return sessionNotified;
+        if (sessionLimit > 0 && now - sessionStart >= sessionLimit) {
+            notifyLimit(active, "session");
+            return true;
+        }
+        return false;
     }
 
     private static boolean overLimit(JSONObject limits, JSONObject daily, String active, long sessionStart, long now) {
         JSONObject limit = limits.optJSONObject(active);
-        if (limit == null) return false;
+        if (limit == null || limit.has("goal")) return false;
         long sessionLimit = limit.optLong("session", 0) * 60_000;
         long dailyLimit = limit.optLong("daily", 0) * 60_000;
         return (sessionLimit > 0 && sessionStart > 0 && now - sessionStart >= sessionLimit)
                 || (dailyLimit > 0 && daily.optLong(active) >= dailyLimit);
     }
 
+    // Goals already rewarded today, as {"package": true}.
+    static JSONObject rewardedToday(SharedPreferences prefs) {
+        try {
+            return prefs.getLong("rewardedDay", 0) == todayStart() ? new JSONObject(prefs.getString("rewarded", "{}")) : new JSONObject();
+        } catch (Exception error) { return new JSONObject(); }
+    }
+
+    // A good app used for its daily goal makes the cat happier, once a day. Marked only once the
+    // cat has heard it, so an unreachable cat is told on a later check.
+    private boolean sendingGoal = false;
+    private void checkGoals(SharedPreferences prefs, JSONObject limits, JSONObject daily) throws Exception {
+        if (sendingGoal) return;
+        JSONObject rewarded = rewardedToday(prefs);
+        java.util.Iterator<String> keys = limits.keys();
+        while (keys.hasNext()) {
+            String app = keys.next();
+            long goal = limits.getJSONObject(app).optLong("goal", 0) * 60_000;
+            if (goal <= 0 || rewarded.optBoolean(app) || daily.optLong(app) < goal) continue;
+            sendingGoal = true;
+            new Thread(() -> {
+                boolean heard = postToCat("goal=1");
+                handler.post(() -> {
+                    sendingGoal = false;
+                    if (!heard) return;
+                    try {
+                        JSONObject marked = rewardedToday(prefs).put(app, true);
+                        prefs.edit().putLong("rewardedDay", todayStart()).putString("rewarded", marked.toString()).apply();
+                    } catch (Exception ignored) { }
+                    notifyGoal(app);
+                });
+            }, "cat-goal-report").start();
+            return;
+        }
+    }
+
     // Tells the paired cat while an app is over its limit. The board forgets after two minutes,
     // so repeat while over and send one "clear" when it ends.
     private void reportToCat(boolean over) {
         if (!over && !reportedOver) return;
+        reportedOver = over;
+        new Thread(() -> postToCat("over=" + (over ? "1" : "0")), "cat-limit-report").start();
+    }
+
+    // POST /limit to the paired cat. Blocks; true when the cat accepted it.
+    private boolean postToCat(String fields) {
         SharedPreferences board = getSharedPreferences(BOARD, MODE_PRIVATE);
         String address = board.getString("address", "");
         String token = board.getString("token", "");
-        if (address.isEmpty() || token.isEmpty()) return;
-        reportedOver = over;
-        new Thread(() -> {
-            java.net.HttpURLConnection connection = null;
-            try {
-                String host = address.startsWith("http://") ? address : "http://" + address;
-                connection = (java.net.HttpURLConnection) new java.net.URL(host + "/limit").openConnection();
-                connection.setConnectTimeout(3000);
-                connection.setReadTimeout(3000);
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-                byte[] body = ("token=" + java.net.URLEncoder.encode(token, "UTF-8") + "&over=" + (over ? "1" : "0")).getBytes("UTF-8");
-                try (java.io.OutputStream output = connection.getOutputStream()) { output.write(body); }
-                int code = connection.getResponseCode();
-                if (code != 204) android.util.Log.w("CyberCatUsage", "cat limit report answered " + code);
-            } catch (Exception error) {
-                android.util.Log.d("CyberCatUsage", "cat unreachable: " + error.getMessage());
-            } finally {
-                if (connection != null) connection.disconnect();
-            }
-        }, "cat-limit-report").start();
+        if (address.isEmpty() || token.isEmpty()) return false;
+        java.net.HttpURLConnection connection = null;
+        try {
+            String host = address.startsWith("http://") ? address : "http://" + address;
+            connection = (java.net.HttpURLConnection) new java.net.URL(host + "/limit").openConnection();
+            connection.setConnectTimeout(3000);
+            connection.setReadTimeout(3000);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            byte[] body = ("token=" + java.net.URLEncoder.encode(token, "UTF-8") + "&" + fields).getBytes("UTF-8");
+            try (java.io.OutputStream output = connection.getOutputStream()) { output.write(body); }
+            int code = connection.getResponseCode();
+            if (code != 204) android.util.Log.w("CyberCatUsage", "cat answered " + code);
+            return code == 204;
+        } catch (Exception error) {
+            android.util.Log.d("CyberCatUsage", "cat unreachable: " + error.getMessage());
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void notifyGoal(String app) {
+        String label = app;
+        try { label = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(app, 0)).toString(); }
+        catch (Exception ignored) { }
+        PendingIntent tap = PendingIntent.getActivity(this, 0, new Intent(this, CompanionActivity.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification done = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Goal met: " + label)
+                .setContentText("Your cat is proud of you.").setContentIntent(tap).setAutoCancel(true).build();
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify((app + "goal").hashCode(), done);
     }
 
     private static void account(JSONObject daily, String active, long from, long to, long day) throws Exception {
@@ -215,9 +270,10 @@ public class UsageMonitor extends Service {
         catch (Exception ignored) { }
         Intent open = new Intent(this, CompanionActivity.class);
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        String message = kind.equals("session") ? "Session limit reached in " + label : "Daily limit reached in " + label;
-        Notification alert = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("App limit reached")
+        String message = (kind.equals("session") ? "Session limit reached in " : "Daily limit reached in ") + label
+                + ". Your cat sulks until you stop.";
+        Notification alert = new Notification.Builder(this, ALERTS)
+                .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Time to put " + label + " down")
                 .setContentText(message).setContentIntent(tap).setAutoCancel(true).build();
         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify((app + kind).hashCode(), alert);
     }

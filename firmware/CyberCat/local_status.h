@@ -6,12 +6,16 @@ class Pet;
 
 constexpr size_t STATUS_CAPACITY = 2600;
 
+// Call early in setup, before Bluetooth takes its memory.
+void reserveLocalStatus();
 void beginLocalStatus(const Pet& pet);
 void updateLocalStatus(const Pet& pet);
-// Secret shown in the pairing QR; the app needs it for POST /limit.
+// Secret the app gets from the setup hotspot's /pair; it needs it for POST /limit.
 const char* pairingToken();
 // True while the paired phone reports an app over its limit.
 bool phoneOverLimit();
+// True once after the phone reports a good app's daily goal met.
+bool takePhoneGoal();
 
 // Board ID from the eFuse MAC, as hex.
 const char* boardId();

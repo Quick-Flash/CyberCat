@@ -162,3 +162,9 @@ MIT, see [LICENSE](LICENSE).
 
 ## 🙏 Credits
 LovyanGFX by lovyan03, the ESP32 Arduino core by Espressif, and the CYD community.
+
+## Companion app
+
+Build the Android app with `app/android/package.sh release`; the APK lands in `app/build/`. CI publishes signed prereleases on every push to `main`, and the app's Settings can install them.
+
+One key signs every build. Locally it lives at `.private/signing/cybercat.keystore`, which Git ignores; the first build creates it if it is missing. CI uses the same key through the `CYBERCAT_KEYSTORE_BASE64` and `CYBERCAT_KEYSTORE_PASSWORD` secrets. Android only installs an update signed with the same key as the installed app, so keep a backup of `.private/signing/` and never commit it.
