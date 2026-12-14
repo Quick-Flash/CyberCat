@@ -88,7 +88,10 @@ constexpr int16_t FOOD_DECAY_ASLEEP  = 2;
 constexpr int16_t FUN_DECAY_AWAKE    = 5;
 constexpr int16_t FUN_DECAY_ASLEEP   = 1;
 constexpr int16_t ENERGY_DECAY_AWAKE = 3;
-constexpr int16_t ENERGY_GAIN_ASLEEP = 20;   // ~50 min for a full night
+constexpr int16_t ENERGY_GAIN_ASLEEP = 20;   // ~50 min for a full night, when tucked in
+// Dozing off alone from exhaustion only takes the edge off: energy stays low until someone cares.
+constexpr int16_t ENERGY_GAIN_NAP    = 3;
+constexpr int16_t NAP_WAKE_ENERGY    = 250;
 constexpr int16_t HEALTH_LOSS        = 5;    // when any need is critical
 constexpr int16_t HEALTH_GAIN        = 3;    // when all needs are fine
 

@@ -154,7 +154,7 @@ class Pet {
   // Stored verbatim in NVS; bump kVersion if the layout changes
   struct Saved {
     uint8_t  version;
-    uint8_t  sleeping;
+    uint8_t  sleeping;  // AWAKE, TUCKED_IN (put to bed), or DOZED (fell asleep alone)
     uint16_t reserved;  // Former Pounce XP slot. Keep the saved layout intact.
     uint32_t ageMinutes;
     PetStats stats;

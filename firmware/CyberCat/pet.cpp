@@ -5,6 +5,8 @@
 
 namespace {
 constexpr int16_t kMax = 1000;
+// Saved::sleeping values. Older saves hold 1 for asleep, which reads as tucked in.
+constexpr uint8_t AWAKE = 0, TUCKED_IN = 1, DOZED = 2;
 constexpr uint32_t WEEK_MINUTES = 7 * 24 * 60;
 constexpr uint32_t VET_AFTER_MINUTES = 24 * 60;
 constexpr uint8_t STARTER_DECOR = (1 << uint8_t(Decor::Lamp)) | (1 << uint8_t(Decor::Picture)) | (1 << uint8_t(Decor::PottedPlant));
@@ -792,13 +794,14 @@ void Pet::simulateMinute(Saved& cat) {
   if (cat.sleeping) {
     add(st.food, rate(-FOOD_DECAY_ASLEEP, drain, _house.careMinute));
     add(st.fun, rate(-FUN_DECAY_ASLEEP, drain, _house.careMinute));
-    add(st.energy, rate(ENERGY_GAIN_ASLEEP, gain, _house.careMinute));
-    if (st.energy >= kMax) cat.sleeping = false;  // well rested, wakes up by itself
+    const bool nap = cat.sleeping == DOZED;
+    add(st.energy, rate(nap ? ENERGY_GAIN_NAP : ENERGY_GAIN_ASLEEP, gain, _house.careMinute));
+    if (st.energy >= (nap ? NAP_WAKE_ENERGY : kMax)) cat.sleeping = AWAKE;  // wakes up by itself
   } else {
     add(st.food, rate(-FOOD_DECAY_AWAKE, drain, _house.careMinute));
     add(st.fun, rate(-FUN_DECAY_AWAKE, drain, _house.careMinute));
     add(st.energy, rate(-ENERGY_DECAY_AWAKE, drain, _house.careMinute));
-    if (st.energy <= 30) cat.sleeping = true;      // falls asleep from exhaustion
+    if (st.energy <= 30) cat.sleeping = DOZED;     // falls asleep from exhaustion
   }
 
   bool critical = st.food < 200 || st.fun < 150 || st.energy < 100;
@@ -871,7 +874,7 @@ void Pet::fulfillWish(uint8_t cat) {
 }
 
 Reaction Pet::toggleSleep() {
-  active().sleeping = !active().sleeping;
+  active().sleeping = active().sleeping ? AWAKE : TUCKED_IN;
   changed(true);
   return active().sleeping ? Reaction::FellAsleep : Reaction::WokeUp;
 }

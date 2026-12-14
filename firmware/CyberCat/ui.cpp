@@ -4217,11 +4217,12 @@ void Ui::startBreak(int x, uint32_t now) {
   laserPounce().lift = 14;
 }
 
-bool Ui::allowInteraction(int x) {
+bool Ui::allowInteraction(int x, bool toy) {
   const uint32_t now = millis();
   const uint8_t cat = _pet.selected();
   Interaction& state = _interactions[cat];
   if (needsBreak(cat, now)) {
+    if (toy) return false;  // ignores toys until the break ends
     if (now - state.lastAt >= 1500) {
       state.lastAt = now;
       state.breakUntil = now + 12000;
@@ -4235,7 +4236,8 @@ bool Ui::allowInteraction(int x) {
   if (state.load && elapsed < 600) return true;
   state.load = max(0, int(state.load) - int(elapsed / 1900)) + 1;
   state.lastAt = now;
-  if (state.load < 6 || (state.load < 9 && random(4) != 0)) return true;
+  const int calm = toy ? 14 : 6, limit = toy ? 20 : 9;
+  if (state.load < calm || (state.load < limit && random(4) != 0)) return true;
   startBreak(x, now);
   return false;
 }
@@ -4252,7 +4254,7 @@ void Ui::useTool(int x, int y, bool first) {
     case Tool::Hands: break;
     case Tool::Laser:
     case Tool::Feather:
-      if (allowInteraction(x)) aimLaser(x, y);
+      if (allowInteraction(x, true)) aimLaser(x, y);
       break;
     case Tool::Brush: {
       if (needsBreak(_pet.selected(), millis())) {
