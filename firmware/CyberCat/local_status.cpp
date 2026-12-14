@@ -73,7 +73,15 @@ void portrait(const Pet& pet) {
         row[2 * x] = pixel;
         row[2 * x + 1] = pixel >> 8;
       }
-      if (client.write(row, sizeof(row)) != sizeof(row)) return;
+      // With little free memory the socket takes part of a row at a time.
+      size_t sent = 0;
+      for (uint32_t start = millis(); sent < sizeof(row) && millis() - start < 2000;) {
+        const size_t wrote = client.write(row + sent, sizeof(row) - sent);
+        if (!client.connected()) return;
+        if (wrote) sent += wrote;
+        else delay(2);
+      }
+      if (sent < sizeof(row)) return;
     }
   }
 }

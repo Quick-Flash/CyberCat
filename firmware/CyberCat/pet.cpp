@@ -399,9 +399,10 @@ bool Pet::setCare(uint8_t drain, uint8_t gain) {
 }
 
 int Pet::rate(int delta, uint8_t percent, uint32_t minute) {
-  const int phase = minute % 100;
-  const int scaled = abs(delta) * percent;
-  const int amount = ((phase + 1) * scaled) / 100 - (phase * scaled) / 100;
+  // delta is per 100 minutes at 100%; spread evenly so fractions per minute add up exactly.
+  const int32_t phase = minute % 10000;
+  const int32_t scaled = abs(delta) * percent;
+  const int32_t amount = ((phase + 1) * scaled) / 10000 - (phase * scaled) / 10000;
   return delta < 0 ? -amount : amount;
 }
 
@@ -658,7 +659,7 @@ void Pet::updateCare() {
       _house.sickSince[i] = _house.careMinute;
       changed(true);
     }
-    if (sick(i)) add(_house.cats[i].stats.health, rate(-2, drainPercent(careDrain()), _house.careMinute));
+    if (sick(i)) add(_house.cats[i].stats.health, rate(-ILLNESS_HEALTH_LOSS, drainPercent(careDrain()), _house.careMinute));
   }
 }
 
@@ -788,10 +789,11 @@ void Pet::update() {
   while (now - _lastMinute >= SIM_MINUTE_MS) {
     _lastMinute += SIM_MINUTE_MS;
     if (needsProfile()) continue;
-    const uint32_t loveEvery = LOVE_DECAY_MINUTES * 100UL / drainPercent(careDrain());
     for (uint8_t i = 0; i < _house.count; ++i) {
+      const int fade = rate(_house.cats[i].sleeping ? -LOVE_DECAY_ASLEEP : -LOVE_DECAY_AWAKE,
+                            drainPercent(careDrain()), _house.careMinute);
+      _house.affection[i] = max(0, int(_house.affection[i]) + fade);
       simulateMinute(_house.cats[i]);
-      if (_house.careMinute % loveEvery == loveEvery - 1 && _house.affection[i]) --_house.affection[i];
     }
     ++_house.careMinute;
     updateCare();

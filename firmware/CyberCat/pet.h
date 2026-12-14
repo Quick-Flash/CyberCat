@@ -207,7 +207,7 @@ class Pet {
   struct LegacyV9 : HouseholdData<MAX_CATS, 8> {
     uint8_t mothers[MAX_CATS]{}, fathers[MAX_CATS]{};
     uint8_t roomColors[MAX_CATS]{};
-    uint8_t careDrain = 0, careGain = 3;
+    uint8_t careDrain = 4, careGain = 3;  // 100% drain is the tuned default
   };
   struct LegacyV10 : LegacyV9 {
     uint8_t extraOwned[MAX_CATS]{}, extraPlaced[MAX_CATS]{};

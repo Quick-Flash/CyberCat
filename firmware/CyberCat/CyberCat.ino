@@ -39,35 +39,72 @@ struct SavedWiFi {
   char password[65];
 };
 
-static void connectSavedWiFi() {
+// Up to five networks, most recently joined first. The board joins whichever is strongest.
+constexpr int WIFI_SLOTS = 5;
+
+static int loadSavedWiFi(SavedWiFi (&list)[WIFI_SLOTS]) {
   Preferences prefs;
-  SavedWiFi saved{};
-  if (prefs.begin("cybercat-wifi", true) &&
-      prefs.getBytesLength("station") == sizeof(saved) &&
-      prefs.getBytes("station", &saved, sizeof(saved)) == sizeof(saved) && saved.ssid[0]) {
-    saved.ssid[32] = '\0';
-    saved.password[64] = '\0';
-    prefs.end();
-    WiFi.begin(saved.ssid, saved.password);
-    return;
+  int count = 0;
+  if (prefs.begin("cybercat-wifi", true)) {
+    if (prefs.getBytesLength("networks") % sizeof(SavedWiFi) == 0)
+      count = prefs.getBytes("networks", list, sizeof(list)) / sizeof(SavedWiFi);
+    // Older firmware kept one network under "station".
+    if (!count && prefs.getBytesLength("station") == sizeof(SavedWiFi) &&
+        prefs.getBytes("station", &list[0], sizeof(SavedWiFi)) == sizeof(SavedWiFi) && list[0].ssid[0]) count = 1;
   }
   prefs.end();
-  WiFi.begin();  // use the ESP32's existing station configuration on upgrade
+  for (int i = 0; i < count; ++i) {
+    list[i].ssid[32] = '\0';
+    list[i].password[64] = '\0';
+  }
+  return count;
+}
+
+// Joins the strongest saved network in range. Blocks for a scan, a few seconds.
+static void connectSavedWiFi() {
+  SavedWiFi list[WIFI_SLOTS]{};
+  const int count = loadSavedWiFi(list);
+  if (!count) {
+    WiFi.begin();  // the ESP32's own station configuration, from before CyberCat saved networks
+    return;
+  }
+  const int found = WiFi.scanNetworks();
+  int best = -1, bestSignal = -1000;
+  for (int i = 0; i < found; ++i) {
+    for (int j = 0; j < count; ++j) {
+      if (WiFi.SSID(i) == list[j].ssid && WiFi.RSSI(i) > bestSignal) {
+        best = j;
+        bestSignal = WiFi.RSSI(i);
+      }
+    }
+  }
+  WiFi.scanDelete();
+  const SavedWiFi& pick = list[best >= 0 ? best : 0];
+  Serial.printf("[wifi] %d saved, %d in range, joining slot %d (%d dBm)\n", count, found, best, bestSignal);
+  WiFi.begin(pick.ssid, pick.password);
 }
 
 static void saveConnectedWiFi() {
   wifi_config_t station{};
   if (esp_wifi_get_config(WIFI_IF_STA, &station) != ESP_OK || !station.sta.ssid[0]) return;
-  SavedWiFi saved{};
-  memcpy(saved.ssid, station.sta.ssid, sizeof(station.sta.ssid));
-  memcpy(saved.password, station.sta.password, sizeof(station.sta.password));
+  SavedWiFi joined{};
+  memcpy(joined.ssid, station.sta.ssid, sizeof(station.sta.ssid));
+  memcpy(joined.password, station.sta.password, sizeof(station.sta.password));
+  SavedWiFi list[WIFI_SLOTS]{};
+  const int count = loadSavedWiFi(list);
+  if (count && memcmp(&list[0], &joined, sizeof(joined)) == 0) return;  // already first
+  SavedWiFi next[WIFI_SLOTS]{};
+  int kept = 0;
+  next[kept++] = joined;
+  for (int i = 0; i < count && kept < WIFI_SLOTS; ++i) {
+    if (strcmp(list[i].ssid, joined.ssid) != 0) next[kept++] = list[i];
+  }
   Preferences prefs;
   if (prefs.begin("cybercat-wifi", false)) {
-    SavedWiFi previous{};
-    const bool unchanged = prefs.getBytesLength("station") == sizeof(previous) &&
-                           prefs.getBytes("station", &previous, sizeof(previous)) == sizeof(previous) &&
-                           memcmp(&previous, &saved, sizeof(saved)) == 0;
-    if (!unchanged && prefs.putBytes("station", &saved, sizeof(saved)) == sizeof(saved)) Serial.println("[wifi] saved");
+    if (prefs.putBytes("networks", next, kept * sizeof(SavedWiFi)) == kept * sizeof(SavedWiFi)) {
+      prefs.remove("station");
+      Serial.printf("[wifi] saved, %d known\n", kept);
+    }
     prefs.end();
   }
 }
@@ -142,10 +179,25 @@ static void setupWiFi(bool configure) {
 
 static void updateNetworkClock() {
   static bool wasConnected = false;
+  static uint32_t offlineSince = 0;
   const bool connected = WiFi.status() == WL_CONNECTED;
   if (connected && !wasConnected) {
     saveConnectedWiFi();
     configTzTime(ROOM_TIMEZONE, "pool.ntp.org", "time.nist.gov");
+  }
+  // Moved, or the network went away: look for another saved one every two minutes.
+  // A failed join is not retried by the Wi-Fi driver (Bluetooth starting at the same moment can
+  // cause one): try again every 10 seconds.
+  static uint32_t retriedAt = 0;
+  if (WiFi.status() == WL_CONNECT_FAILED && millis() - retriedAt >= 10000) {
+    retriedAt = millis();
+    WiFi.reconnect();
+  }
+  if (connected) offlineSince = 0;
+  else if (!offlineSince) offlineSince = millis();
+  else if (millis() - offlineSince >= 120000) {
+    offlineSince = millis();
+    connectSavedWiFi();
   }
   wasConnected = connected;
 }
