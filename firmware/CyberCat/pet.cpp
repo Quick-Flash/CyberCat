@@ -6,7 +6,16 @@
 namespace {
 constexpr int16_t kMax = 1000;
 // Saved::sleeping values. Older saves hold 1 for asleep, which reads as tucked in.
-constexpr uint8_t AWAKE = 0, TUCKED_IN = 1, DOZED = 2;
+constexpr uint8_t AWAKE = 0, TUCKED_IN = 1, DOZED = 2, WHIM = 3;
+
+// True between NIGHT_START_HOUR and NIGHT_END_HOUR, once the clock is set.
+bool nightTime() {
+  const time_t now = time(nullptr);
+  if (now < 1700000000) return false;
+  tm local;
+  localtime_r(&now, &local);
+  return local.tm_hour >= NIGHT_START_HOUR || local.tm_hour < NIGHT_END_HOUR;
+}
 constexpr uint32_t WEEK_MINUTES = 7 * 24 * 60;
 constexpr uint32_t VET_AFTER_MINUTES = 24 * 60;
 constexpr uint8_t STARTER_DECOR = (1 << uint8_t(Decor::Lamp)) | (1 << uint8_t(Decor::Picture)) | (1 << uint8_t(Decor::PottedPlant));
@@ -779,7 +788,11 @@ void Pet::update() {
   while (now - _lastMinute >= SIM_MINUTE_MS) {
     _lastMinute += SIM_MINUTE_MS;
     if (needsProfile()) continue;
-    for (uint8_t i = 0; i < _house.count; ++i) simulateMinute(_house.cats[i]);
+    const uint32_t loveEvery = LOVE_DECAY_MINUTES * 100UL / drainPercent(careDrain());
+    for (uint8_t i = 0; i < _house.count; ++i) {
+      simulateMinute(_house.cats[i]);
+      if (_house.careMinute % loveEvery == loveEvery - 1 && _house.affection[i]) --_house.affection[i];
+    }
     ++_house.careMinute;
     updateCare();
     changed(false);
@@ -794,14 +807,19 @@ void Pet::simulateMinute(Saved& cat) {
   if (cat.sleeping) {
     add(st.food, rate(-FOOD_DECAY_ASLEEP, drain, _house.careMinute));
     add(st.fun, rate(-FUN_DECAY_ASLEEP, drain, _house.careMinute));
-    const bool nap = cat.sleeping == DOZED;
-    add(st.energy, rate(nap ? ENERGY_GAIN_NAP : ENERGY_GAIN_ASLEEP, gain, _house.careMinute));
-    if (st.energy >= (nap ? NAP_WAKE_ENERGY : kMax)) cat.sleeping = AWAKE;  // wakes up by itself
+    const int16_t restore = cat.sleeping == DOZED ? ENERGY_GAIN_NAP : cat.sleeping == WHIM ? ENERGY_GAIN_WHIM : ENERGY_GAIN_ASLEEP;
+    add(st.energy, rate(restore, gain, _house.careMinute));
+    // Wakes up by itself: from exhaustion once it has the edge off, from a whim nap at random,
+    // and from bed once rested, though not before morning.
+    if (cat.sleeping == DOZED ? st.energy >= NAP_WAKE_ENERGY :
+        cat.sleeping == WHIM ? st.energy >= kMax || random(WHIM_WAKE_CHANCE) == 0 :
+        st.energy >= kMax && !nightTime()) cat.sleeping = AWAKE;
   } else {
     add(st.food, rate(-FOOD_DECAY_AWAKE, drain, _house.careMinute));
     add(st.fun, rate(-FUN_DECAY_AWAKE, drain, _house.careMinute));
     add(st.energy, rate(-ENERGY_DECAY_AWAKE, drain, _house.careMinute));
     if (st.energy <= 30) cat.sleeping = DOZED;     // falls asleep from exhaustion
+    else if (st.energy < 800 && random(WHIM_NAP_CHANCE) == 0) cat.sleeping = WHIM;
   }
 
   bool critical = st.food < 200 || st.fun < 150 || st.energy < 100;

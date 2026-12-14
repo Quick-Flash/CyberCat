@@ -83,16 +83,24 @@ constexpr uint32_t IDLE_DIM_MS       = 90UL * 1000;
 #define SIM_MINUTE_MS 60000UL     // set to e.g. 1000 to test 60x faster
 #endif
 
-constexpr int16_t FOOD_DECAY_AWAKE   = 4;    // ~4h from full to empty
-constexpr int16_t FOOD_DECAY_ASLEEP  = 2;
-constexpr int16_t FUN_DECAY_AWAKE    = 5;
+constexpr int16_t FOOD_DECAY_AWAKE   = 2;    // ~8h from full to empty at the fastest care speed
+constexpr int16_t FOOD_DECAY_ASLEEP  = 1;
+constexpr int16_t FUN_DECAY_AWAKE    = 2;
 constexpr int16_t FUN_DECAY_ASLEEP   = 1;
-constexpr int16_t ENERGY_DECAY_AWAKE = 3;
+constexpr int16_t ENERGY_DECAY_AWAKE = 2;
 constexpr int16_t ENERGY_GAIN_ASLEEP = 20;   // ~50 min for a full night, when tucked in
 // Dozing off alone from exhaustion only takes the edge off: energy stays low until someone cares.
 constexpr int16_t ENERGY_GAIN_NAP    = 3;
 constexpr int16_t NAP_WAKE_ENERGY    = 250;
-constexpr int16_t HEALTH_LOSS        = 5;    // when any need is critical
+// Now and then a cat naps just because: it rests (needs drain slower) but barely recovers.
+constexpr int16_t ENERGY_GAIN_WHIM   = 1;
+constexpr int32_t WHIM_NAP_CHANCE    = 180;  // 1 in this many awake minutes, below 80% energy
+constexpr int32_t WHIM_WAKE_CHANCE   = 40;   // 1 in this many minutes; ~40 min naps
+// A cat put to bed between these hours sleeps until morning.
+constexpr int NIGHT_START_HOUR = 21, NIGHT_END_HOUR = 7;
+// Love fades by one point per this many minutes at the fastest care speed.
+constexpr uint16_t LOVE_DECAY_MINUTES = 60;
+constexpr int16_t HEALTH_LOSS        = 2;    // when any need is critical
 constexpr int16_t HEALTH_GAIN        = 3;    // when all needs are fine
 
 constexpr int16_t FEED_FOOD    = 250;
