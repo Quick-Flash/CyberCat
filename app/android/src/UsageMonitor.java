@@ -107,7 +107,6 @@ public class UsageMonitor extends Service {
             String active = prefs.getString("active", "");
             long sessionStart = prefs.getLong("sessionStart", 0);
             long accountedUntil = savedDay == day ? prefs.getLong("accountedUntil", day) : day;
-            boolean sessionNotified = prefs.getBoolean("sessionNotified", false);
             UsageEvents events = usage.queryEvents(Math.max(day, cursor + 1), now);
             if (events == null) return;
             UsageEvents.Event event = new UsageEvents.Event();
@@ -121,57 +120,64 @@ public class UsageMonitor extends Service {
                         active = next;
                         sessionStart = event.getTimeStamp();
                         accountedUntil = event.getTimeStamp();
-                        sessionNotified = false;
                     }
                 } else if (type == UsageEvents.Event.SCREEN_NON_INTERACTIVE) {
                     account(daily, active, accountedUntil, event.getTimeStamp(), day);
                     active = "";
                     accountedUntil = event.getTimeStamp();
                     sessionStart = 0;
-                    sessionNotified = false;
                 }
             }
             account(daily, active, accountedUntil, now, day);
             accountedUntil = now;
-            sessionNotified = checkLimits(limits, daily, active, sessionStart, now, sessionNotified);
-            reportToCat(overLimit(limits, daily, active, sessionStart, now));
+            String reason = overReason(prefs, limits, daily, active, sessionStart, now);
+            remind(active, reason, now);
+            reportToCat(reason != null);
             checkGoals(prefs, limits, daily);
             android.util.Log.d("CyberCatUsage", "active=" + active + " sessionMs=" + (now - sessionStart) + " dailyMs=" + daily.optLong(active));
             prefs.edit().putLong("day", day).putLong("cursor", now)
                     .putString("active", active).putLong("sessionStart", sessionStart)
                     .putLong("accountedUntil", accountedUntil)
-                    .putBoolean("sessionNotified", sessionNotified)
                     .putString("daily", daily.toString()).apply();
         } catch (Exception error) { android.util.Log.e("CyberCatUsage", "usage check failed", error); }
     }
 
-    private boolean checkLimits(JSONObject limits, JSONObject daily, String active,
-                                long sessionStart, long now, boolean sessionNotified) throws Exception {
-        if (!limits.has(active)) return sessionNotified;
-        JSONObject limit = limits.getJSONObject(active);
-        if (limit.has("goal")) return sessionNotified;
-        long sessionLimit = limit.optLong("session", 0) * 60_000;
-        long dailyLimit = limit.optLong("daily", 0) * 60_000;
-        // One reminder per visit, for whichever limit it reached; opening the app again reminds again.
-        if (sessionNotified || sessionStart == 0) return sessionNotified;
-        if (dailyLimit > 0 && daily.optLong(active) >= dailyLimit) {
-            notifyLimit(active, "daily");
-            return true;
+    // While a limited app is over its limit, or open at bedtime: a reminder straight away and then
+    // once a minute until it is closed.
+    private String remindedApp = "";
+    private long remindedAt = 0;
+    private void remind(String active, String reason, long now) {
+        if (reason == null) {
+            remindedApp = "";
+            return;
         }
-        if (sessionLimit > 0 && now - sessionStart >= sessionLimit) {
-            notifyLimit(active, "session");
-            return true;
-        }
-        return false;
+        if (active.equals(remindedApp) && now - remindedAt < 60_000) return;
+        remindedApp = active;
+        remindedAt = now;
+        notifyLimit(active, reason);
     }
 
-    private static boolean overLimit(JSONObject limits, JSONObject daily, String active, long sessionStart, long now) {
+    // Why the open app counts as over its limit: "bedtime", "daily", "session", or null.
+    private static String overReason(SharedPreferences prefs, JSONObject limits, JSONObject daily, String active,
+                                     long sessionStart, long now) {
         JSONObject limit = limits.optJSONObject(active);
-        if (limit == null || limit.has("goal")) return false;
+        if (limit == null || limit.has("goal")) return null;
+        if (bedtime(prefs, now)) return "bedtime";
         long sessionLimit = limit.optLong("session", 0) * 60_000;
         long dailyLimit = limit.optLong("daily", 0) * 60_000;
-        return (sessionLimit > 0 && sessionStart > 0 && now - sessionStart >= sessionLimit)
-                || (dailyLimit > 0 && daily.optLong(active) >= dailyLimit);
+        if (dailyLimit > 0 && daily.optLong(active) >= dailyLimit) return "daily";
+        if (sessionLimit > 0 && sessionStart > 0 && now - sessionStart >= sessionLimit) return "session";
+        return null;
+    }
+
+    // Bedtime hours, when on: from "bedStart" to "bedEnd" (hours, local), possibly past midnight.
+    static boolean bedtime(SharedPreferences prefs, long now) {
+        if (!prefs.getBoolean("bedtime", false)) return false;
+        Calendar calendar = Calendar.getInstance();
+        calendar.setTimeInMillis(now);
+        int hour = calendar.get(Calendar.HOUR_OF_DAY);
+        int start = prefs.getInt("bedStart", 22), end = prefs.getInt("bedEnd", 7);
+        return start <= end ? hour >= start && hour < end : hour >= start || hour < end;
     }
 
     // Goals already rewarded today, as {"package": true}.
@@ -270,7 +276,8 @@ public class UsageMonitor extends Service {
         catch (Exception ignored) { }
         Intent open = new Intent(this, CompanionActivity.class);
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        String message = (kind.equals("session") ? "Session limit reached in " : "Daily limit reached in ") + label
+        String message = (kind.equals("bedtime") ? "It's bedtime, and " + label + " is a limited app"
+                : (kind.equals("session") ? "Session limit reached in " : "Daily limit reached in ") + label)
                 + ". Your cat sulks until you stop.";
         Notification alert = new Notification.Builder(this, ALERTS)
                 .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Time to put " + label + " down")

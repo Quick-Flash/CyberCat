@@ -19,6 +19,7 @@ import java.util.List;
 // App limits for the Limits screen. Rust sends one JSON command and gets the new state back:
 // {"op":"get"|"apps"|"access"|"enable","on":bool|"set","package","session","daily"|"goal","package","daily"|"remove","package"}
 // A limit warns and makes the cat sulk; a goal (a good app) makes the cat happier once a day when met.
+// {"op":"bedtime","on","start","end"}: limited apps count as over limit between those hours.
 final class Limits {
     static String handle(CompanionActivity activity, String command) {
         try {
@@ -62,6 +63,12 @@ final class Limits {
                     UsageMonitor.apply(activity);
                     break;
                 }
+                case "bedtime": {
+                    int start = request.getInt("start"), end = request.getInt("end");
+                    if (start < 0 || start > 23 || end < 0 || end > 23) throw new IllegalArgumentException("Enter hours from 0 to 23");
+                    prefs.edit().putBoolean("bedtime", request.getBoolean("on")).putInt("bedStart", start).putInt("bedEnd", end).apply();
+                    break;
+                }
                 case "remove":
                     limits.remove(request.getString("package"));
                     prefs.edit().putString("limits", limits.toString()).apply();
@@ -96,6 +103,8 @@ final class Limits {
         }
         apps.sort((a, b) -> a.optString("label").compareToIgnoreCase(b.optString("label")));
         return new JSONObject().put("enabled", prefs.getBoolean("enabled", false))
+                .put("bedtime", prefs.getBoolean("bedtime", false))
+                .put("bedStart", prefs.getInt("bedStart", 22)).put("bedEnd", prefs.getInt("bedEnd", 7))
                 .put("access", hasAccess(context)).put("apps", new JSONArray(apps));
     }
 

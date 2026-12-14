@@ -94,12 +94,21 @@ public class CareJob extends JobService {
             for (int i = 0; i < cats.length(); i++) {
                 JSONObject cat = cats.getJSONObject(i);
                 String id = String.valueOf(cat.optLong("id", i));
-                String alert = cat.optBoolean("needsVet") ? "vet" : cat.optBoolean("sick") ? "sick" : "";
-                if (alert.isEmpty()) continue;
-                String key = id + ":" + alert;
-                active.add(key);
-                if (!prefs.getStringSet("alerts", java.util.Collections.emptySet()).contains(key)) {
-                    notifyCare(id, cat.optString("name", "Cat"), alert);
+                java.util.List<String> alerts = new java.util.ArrayList<>();
+                if (cat.optBoolean("needsVet")) alerts.add("vet");
+                else if (cat.optBoolean("sick")) alerts.add("sick");
+                // Low needs, in percent; each alerts once until it recovers.
+                if (cat.optInt("food", 100) < 25) alerts.add("food");
+                if (cat.optInt("play", 100) < 25) alerts.add("play");
+                if (cat.optInt("energy", 100) < 20) alerts.add("energy");
+                if (cat.optInt("health", 100) < 30) alerts.add("health");
+                if (cat.optInt("love", 100) < 30) alerts.add("love");
+                for (String alert : alerts) {
+                    String key = id + ":" + alert;
+                    active.add(key);
+                    if (!prefs.getStringSet("alerts", java.util.Collections.emptySet()).contains(key)) {
+                        notifyCare(id, cat.optString("name", "Cat"), alert);
+                    }
                 }
             }
             prefs.edit().putStringSet("alerts", active).apply();
@@ -116,10 +125,16 @@ public class CareJob extends JobService {
         Intent open = new Intent(this, CompanionActivity.class);
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         // Same words as the board, plus what to do there.
-        String title = alert.equals("vet") ? name + " needs the vet" : name + " is sick";
-        String action = alert.equals("vet")
-                ? "On CyberCat, open the Vet clinic and book a Vet visit."
-                : "On CyberCat, open the Vet clinic and give Medicine.";
+        String title, action;
+        switch (alert) {
+            case "vet": title = name + " needs the vet"; action = "On CyberCat, open the Vet clinic and book a Vet visit."; break;
+            case "sick": title = name + " is sick"; action = "On CyberCat, open the Vet clinic and give Medicine."; break;
+            case "food": title = name + " is hungry"; action = "Feed " + name + " on CyberCat. Games earn coins if you are short."; break;
+            case "play": title = name + " is bored"; action = "Play a game, or tease " + name + " with the laser or feather."; break;
+            case "energy": title = name + " is exhausted"; action = "Put " + name + " to bed on CyberCat."; break;
+            case "health": title = name + "'s health is low"; action = "Keep food, play, and energy up, and check for illness at the Vet clinic."; break;
+            default: title = name + " is lonely"; action = "Pet " + name + " or brush them on CyberCat."; break;
+        }
         Notification notification = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title)
                 .setContentText(action).setStyle(new Notification.BigTextStyle().bigText(action))

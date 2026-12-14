@@ -631,9 +631,9 @@ fn Settings() -> impl IntoView {
                     text(class="badge",class:badge-on=move ||care_enabled.get()) {{move ||if care_enabled.get() {"On"} else {"Off"}}}
                 }
                 text(class="hint") {{move ||if care_enabled.get() {
-                    "You get one notification when a cat gets sick or needs the vet, even with the app closed. CyberCat is checked about every 15 minutes over Wi‑Fi, or Bluetooth when you are away from Wi‑Fi."
+                    "You get a notification when a cat gets sick, needs the vet, or runs low on food, play, energy, health, or love, even with the app closed. CyberCat is checked about every 15 minutes over Wi‑Fi, or Bluetooth when you are away from Wi‑Fi."
                 } else {
-                    "Turn on to get a notification when a cat gets sick or needs the vet, even with the app closed."
+                    "Turn on to get a notification when a cat gets sick, needs the vet, or runs low on something, even with the app closed."
                 }}}
                 Button(variant=ButtonVariant::Secondary,on:click=move |_| {
                     let enabled = !care_state.care_enabled.get_untracked();
@@ -702,6 +702,13 @@ struct LimitsState {
     access: bool,
     #[serde(default)]
     apps: Vec<LimitApp>,
+    /// Limited apps count as over their limit between these hours.
+    #[serde(default)]
+    bedtime: bool,
+    #[serde(default, rename = "bedStart")]
+    bed_start: u32,
+    #[serde(default, rename = "bedEnd")]
+    bed_end: u32,
     error: Option<String>,
 }
 
@@ -809,6 +816,7 @@ fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
                 }
             }
         }
+        BedtimeCard(limits=limits,message=message)
         text(class="section") {"Limits"}
         if move ||!has_limits() {
             text(class="hint") {"No limits yet."}
@@ -849,6 +857,51 @@ fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
                         }
                     }) {{app.label.clone()}}
                 }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+#[component]
+fn BedtimeCard(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<String, LocalStorage>) -> impl IntoView {
+    let start_text = RwSignal::new_local(String::new());
+    let end_text = RwSignal::new_local(String::new());
+    let send = move |on: bool| {
+        // An empty field keeps the saved hour.
+        let (saved_start, saved_end) = limits.with_untracked(|l| (l.bed_start, l.bed_end));
+        let hour = |text: String, saved: u32| if text.trim().is_empty() { Some(saved) } else { text.trim().parse::<u32>().ok().filter(|hour| *hour < 24) };
+        match (hour(start_text.get_untracked(), saved_start), hour(end_text.get_untracked(), saved_end)) {
+            (Some(start), Some(end)) => {
+                message.set(String::new());
+                limits_command(limits, message, serde_json::json!({"op": "bedtime", "on": on, "start": start, "end": end}));
+            }
+            _ => message.set("Enter bedtime hours from 0 to 23".into()),
+        }
+    };
+    view! {
+        column(class="card") {
+            row(class="toggle-row") {
+                text(class="section grow") {"Bedtime"}
+                text(class="badge",class:badge-on=move ||limits.with(|l| l.bedtime)) {{move ||if limits.with(|l| l.bedtime) {"On"} else {"Off"}}}
+            }
+            text(class="hint") {{move ||{
+                let (start, end) = limits.with(|l| (l.bed_start, l.bed_end));
+                format!("From {start}:00 to {end}:00 any limited app counts as over its limit: reminders every minute, and your cat sulks.")
+            }}}
+            row(class="button-row") {
+                column(class="field") {
+                    text(class="field-label") {"From (hour)"}
+                    Input(value=start_text,label="Bedtime starts",placeholder="22")
+                }
+                column(class="field") {
+                    text(class="field-label") {"Until (hour)"}
+                    Input(value=end_text,label="Bedtime ends",placeholder="7")
+                }
+            }
+            row(class="button-row") {
+                Button(variant=ButtonVariant::Secondary,on:click=move |_| send(!limits.with_untracked(|l| l.bedtime))) {{move ||if limits.with(|l| l.bedtime) {"Turn off"} else {"Turn on"}}}
+                Button(on:click=move |_| send(limits.with_untracked(|l| l.bedtime))) {"Save hours"}
             }
         }
     }
