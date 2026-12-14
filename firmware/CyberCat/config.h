@@ -120,6 +120,9 @@ constexpr uint32_t PET_COOLDOWN_MS = 2000;
 constexpr uint32_t AGE_YOUNG_MIN = 7 * 24 * 60;
 constexpr uint32_t AGE_ADULT_MIN = 14 * 24 * 60;
 
+// Phone over a limit: every cat loses a point of love per this many minutes.
+constexpr uint32_t PHONE_MINUTES_PER_LOVE = 5;
+
 // Save changes to flash at most this often, to spare it wear; purchases save on the spot.
 constexpr uint32_t SAVE_INTERVAL_MS = 5UL * 60 * 1000;
 

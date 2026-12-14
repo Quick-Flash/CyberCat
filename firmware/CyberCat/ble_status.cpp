@@ -15,6 +15,8 @@ constexpr const char* CHANGED_UUID = "6f1c0004-5a3e-4c7b-9a51-3c1f0e7ad0c1";
 // The phone writes Unix seconds (u32, little-endian) on each connect; the board keeps counting
 // after it leaves, drifting a little, until the phone or Wi-Fi time corrects it.
 constexpr const char* TIME_UUID = "6f1c0005-5a3e-4c7b-9a51-3c1f0e7ad0c1";
+// Write "minutes:token": time spent over a limit while the phone could not reach the cat.
+constexpr const char* OWED_UUID = "6f1c0006-5a3e-4c7b-9a51-3c1f0e7ad0c1";
 constexpr size_t CHUNK = 480;
 constexpr uint32_t REBUILD_MS = 5000;
 
@@ -55,6 +57,16 @@ class Clock : public NimBLECharacteristicCallbacks {
   }
 };
 
+class Owed : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* characteristic) override {
+    const std::string value = characteristic->getValue();
+    const size_t colon = value.find(':');
+    const char* token = pairingToken();
+    if (colon == std::string::npos || !token[0] || value.compare(colon + 1, std::string::npos, token) != 0) return;
+    addOwedMinutes(atol(value.substr(0, colon).c_str()));
+  }
+};
+
 class Chunk : public NimBLECharacteristicCallbacks {
   void onRead(NimBLECharacteristic* characteristic) override {
     static uint8_t out[CHUNK];
@@ -88,6 +100,8 @@ void beginBleStatus(const Pet& pet) {
   service->createCharacteristic(CURSOR_UUID, NIMBLE_PROPERTY::WRITE)->setCallbacks(new Cursor());
   changed = service->createCharacteristic(CHANGED_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   service->createCharacteristic(TIME_UUID, NIMBLE_PROPERTY::WRITE)->setCallbacks(new Clock());
+  service->createCharacteristic(OWED_UUID, NIMBLE_PROPERTY::WRITE)->setCallbacks(new Owed());
+  pairingToken();  // load it here, not first inside a Bluetooth callback
   service->start();
   rebuild(pet);
   NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();

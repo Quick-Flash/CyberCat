@@ -132,7 +132,7 @@ public class UsageMonitor extends Service {
             accountedUntil = now;
             String reason = overReason(prefs, limits, daily, active, sessionStart, now);
             remind(active, reason, now);
-            reportToCat(reason != null);
+            reportToCat(reason != null, now);
             checkGoals(prefs, limits, daily);
             android.util.Log.d("CyberCatUsage", "active=" + active + " sessionMs=" + (now - sessionStart) + " dailyMs=" + daily.optLong(active));
             prefs.edit().putLong("day", day).putLong("cursor", now)
@@ -200,7 +200,7 @@ public class UsageMonitor extends Service {
             if (goal <= 0 || rewarded.optBoolean(app) || daily.optLong(app) < goal) continue;
             sendingGoal = true;
             new Thread(() -> {
-                boolean heard = postToCat("goal=1");
+                boolean heard = postToCat(this, "goal=1");
                 handler.post(() -> {
                     sendingGoal = false;
                     if (!heard) return;
@@ -217,15 +217,28 @@ public class UsageMonitor extends Service {
 
     // Tells the paired cat while an app is over its limit. The board forgets after two minutes,
     // so repeat while over and send one "clear" when it ends.
-    private void reportToCat(boolean over) {
-        if (!over && !reportedOver) return;
+    // Time over a limit the cat did not hear about live is banked (see Owed) and handed over
+    // at the next contact.
+    private long overAt = 0;
+    private long owedTriedAt = 0;
+    private void reportToCat(boolean over, long now) {
+        long overMs = over && overAt > 0 ? Math.min(now - overAt, 60_000) : 0;
+        overAt = over ? now : 0;
+        boolean tryOwed = !over && Owed.minutes(this) > 0 && now - owedTriedAt > 120_000;
+        if (tryOwed) owedTriedAt = now;
+        if (!over && !reportedOver && !tryOwed) return;
+        boolean report = over || reportedOver;
         reportedOver = over;
-        new Thread(() -> postToCat("over=" + (over ? "1" : "0")), "cat-limit-report").start();
+        Context context = this;
+        new Thread(() -> {
+            if (report && !postToCat(context, "over=" + (over ? "1" : "0"))) Owed.add(context, overMs);
+            else Owed.deliver(context);
+        }, "cat-limit-report").start();
     }
 
     // POST /limit to the paired cat. Blocks; true when the cat accepted it.
-    private boolean postToCat(String fields) {
-        SharedPreferences board = getSharedPreferences(BOARD, MODE_PRIVATE);
+    static boolean postToCat(Context context, String fields) {
+        SharedPreferences board = context.getSharedPreferences(BOARD, MODE_PRIVATE);
         String address = board.getString("address", "");
         String token = board.getString("token", "");
         if (address.isEmpty() || token.isEmpty()) return false;

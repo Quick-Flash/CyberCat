@@ -14,6 +14,7 @@ static bool phoneGoalMet() { return takePhoneGoal(); }
 #else
 static bool phoneAgitated() { return false; }
 static bool phoneGoalMet() { return false; }
+static uint32_t takeOwedMinutes() { return 0; }
 #endif
 
 // One cat as drawCatPose wants it.
@@ -647,6 +648,19 @@ void Ui::update() {
     drawClock(false);
   }
 
+  // Every cat sulks while the phone stays over its limit, a minute at a time, and makes up
+  // for minutes the phone spent over a limit while it could not reach the cat.
+  if (phoneAgitated()) {
+    if (!_phoneSince) _phoneSince = now;
+    else if (now - _phoneSince >= 60000) {
+      _phoneSince += 60000;
+      _pet.phoneSulk(1);
+    }
+  } else {
+    _phoneSince = 0;
+  }
+  if (const uint32_t owed = takeOwedMinutes()) _pet.phoneSulk(owed);
+
   if (_mode == Mode::Play) {
     if (_percentMeter >= 0 && int32_t(now - _percentUntil) >= 0) {
       _shownPct[_percentMeter] = -1;
@@ -654,16 +668,6 @@ void Ui::update() {
       if (!_idleClockAt) drawStats(false);
     }
     trackFeedback(now);
-    // Love drains slowly while the phone stays over its limit.
-    if (phoneAgitated() && !_pet.sleeping(_pet.selected())) {
-      if (!_phoneSince) _phoneSince = now;
-      else if (now - _phoneSince >= PHONE_LOVE_MS) {
-        _phoneSince = now;
-        _pet.annoy(1);
-      }
-    } else {
-      _phoneSince = 0;
-    }
     if (phoneGoalMet()) {
       _pet.cheer(GOAL_LOVE);
       _proudUntil = now + PROUD_MS;
@@ -2406,6 +2410,10 @@ void Ui::renderStage() {
       companion.eyes = pose.eyes;
       companion.mouth = pose.mouth;
       companion.look = -pose.look;
+    }
+    if (!otherAsleep && phoneAgitated()) {
+      companion.eyes = CatPose::Eyes::Sad;
+      companion.mouth = CatPose::Mouth::Frown;
     }
     Animation& otherAnim = _reactions[other];
     if (otherAnim.kind != Reaction::None && now - otherAnim.at >= otherAnim.duration) otherAnim.kind = Reaction::None;

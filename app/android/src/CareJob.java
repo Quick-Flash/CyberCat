@@ -54,6 +54,7 @@ public class CareJob extends JobService {
     @Override public boolean onStopJob(JobParameters params) { return false; }
 
     private void checkCare() {
+        Owed.deliver(this);
         SharedPreferences prefs = getSharedPreferences("care", MODE_PRIVATE);
         if (!prefs.getBoolean("enabled", false)) return;
         ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);

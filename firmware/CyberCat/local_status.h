@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 class Pet;
 
@@ -17,6 +18,10 @@ void endLocalStatus();
 const char* pairingToken();
 // True while the paired phone reports an app over its limit.
 bool phoneOverLimit();
+// Minutes the phone spent over a limit while it could not reach the cat (Wi-Fi or Bluetooth).
+void addOwedMinutes(long minutes);
+// Takes the minutes collected so far, at most a day's worth.
+uint32_t takeOwedMinutes();
 // True once after the phone reports a good app's daily goal met.
 bool takePhoneGoal();
 

@@ -113,6 +113,8 @@ class Pet {
   uint8_t affection() const { return affection(selected()); }
   uint8_t affection(uint8_t cat) const { return _house.affection[cat]; }
   void annoy(uint8_t loveLoss = 2);
+  // Minutes spent over a phone limit: every cat loses love.
+  void phoneSulk(uint32_t minutes);
   void cheer(uint8_t loveGain);
   void toyPlay();  // a pounce at the laser or feather
   Social meet(uint8_t other, uint8_t roll) const;
@@ -254,6 +256,7 @@ class Pet {
   Household _house{};
   uint32_t _lastMinute = 0;
   uint32_t _lastSave = 0;
+  uint32_t _sulkMinutes = 0;  // phone minutes not yet worth a point of love
   uint32_t _lastPet[MAX_CATS]{};
 #if CYBERCAT_TEST_BUILD
   bool     _testMode = false;

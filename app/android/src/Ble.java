@@ -32,6 +32,7 @@ final class Ble {
     static final UUID CHUNK = UUID.fromString("6f1c0002-5a3e-4c7b-9a51-3c1f0e7ad0c1");
     static final UUID CURSOR = UUID.fromString("6f1c0003-5a3e-4c7b-9a51-3c1f0e7ad0c1");
     static final UUID CLOCK = UUID.fromString("6f1c0005-5a3e-4c7b-9a51-3c1f0e7ad0c1");
+    static final UUID OWED = UUID.fromString("6f1c0006-5a3e-4c7b-9a51-3c1f0e7ad0c1");
     static final int CHUNK_SIZE = 480;
     static final int MAX_STATUS = 4096;
 
@@ -81,10 +82,9 @@ final class Ble {
     }
 
     // Connects to a known address, pages through the status JSON, and disconnects.
-    static String read(Context context, String address, long timeoutMs) throws Exception {
+    // Connects to a known board; the first event on events says when its services are ready.
+    private static BluetoothGatt open(Context context, String address, BlockingQueue<Object> events) throws Exception {
         BluetoothDevice device = adapter(context).getRemoteDevice(address);
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        BlockingQueue<Object> events = new LinkedBlockingQueue<>();
         BluetoothGattCallback callback = new BluetoothGattCallback() {
             @Override public void onConnectionStateChange(BluetoothGatt gatt, int status, int state) {
                 if (status == BluetoothGatt.GATT_SUCCESS && state == BluetoothProfile.STATE_CONNECTED) gatt.discoverServices();
@@ -104,7 +104,34 @@ final class Ble {
                 events.offer(status == BluetoothGatt.GATT_SUCCESS ? characteristic.getValue() : new Exception("Bluetooth read failed"));
             }
         };
-        BluetoothGatt gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE);
+        return device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE);
+    }
+
+    // Hands the board minutes spent over a limit while it was out of reach. True once written.
+    static boolean writeOwed(Context context, String address, long minutes, String token, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        BlockingQueue<Object> events = new LinkedBlockingQueue<>();
+        BluetoothGatt gatt = open(context, address, events);
+        try {
+            next(events, deadline);
+            BluetoothGattService service = gatt.getService(SERVICE);
+            BluetoothGattCharacteristic owed = service == null ? null : service.getCharacteristic(OWED);
+            if (owed == null) return false;  // older firmware
+            owed.setValue((minutes + ":" + token).getBytes("UTF-8"));
+            owed.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            if (!gatt.writeCharacteristic(owed)) return false;
+            next(events, deadline);
+            return true;
+        } finally {
+            gatt.disconnect();
+            gatt.close();
+        }
+    }
+
+    static String read(Context context, String address, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        BlockingQueue<Object> events = new LinkedBlockingQueue<>();
+        BluetoothGatt gatt = open(context, address, events);
         try {
             next(events, deadline);
             BluetoothGattService service = gatt.getService(SERVICE);
