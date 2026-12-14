@@ -1,6 +1,31 @@
 #include "art.h"
 #include "pet.h"
 
+void wideLine(lgfx::LovyanGFX& g, int ax, int ay, int bx, int by, float r, uint16_t color) {
+  int32_t cx, cy, cw, ch;
+  g.getClipRect(&cx, &cy, &cw, &ch);
+  const int x0 = max<int>(cx, floorf(min(ax, bx) - r)), x1 = min<int>(cx + cw - 1, ceilf(max(ax, bx) + r));
+  const int y0 = max<int>(cy, floorf(min(ay, by) - r)), y1 = min<int>(cy + ch - 1, ceilf(max(ay, by) + r));
+  if (x0 > x1 || y0 > y1) return;
+  if (ax == bx && ay == by) bx += 1;  // LovyanGFX nudges a dot the same way, avoiding a zero length
+  const float dx = bx - ax, dy = by - ay, length2 = dx * dx + dy * dy;
+  const float edge = r + 0.5f;
+  g.startWrite();
+  for (int y = y0; y <= y1; ++y) {
+    for (int x = x0; x <= x1; ++x) {
+      // Distance from the pixel to the nearest point of the segment.
+      const float px = x - ax, py = y - ay;
+      const float t = constrain((px * dx + py * dy) / length2, 0.0f, 1.0f);
+      const float ex = px - dx * t, ey = py - dy * t;
+      const float alpha = edge - sqrtf(ex * ex + ey * ey);
+      if (alpha <= 1 / 32.0f) continue;
+      if (alpha > 1 - 1 / 32.0f) g.drawPixel(x, y, color);
+      else g.fillRectAlpha(x, y, 1, 1, uint8_t(alpha * 255), color);
+    }
+  }
+  g.endWrite();
+}
+
 namespace {
 
 // Maps cat-space coordinates (origin between the paws, 1 unit = 1 px for an adult) to the target

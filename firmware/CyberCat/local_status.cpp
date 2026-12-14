@@ -14,9 +14,14 @@ char statusScratch[STATUS_CAPACITY];
 namespace {
 WebServer server(80);
 bool started = false;
+// The server runs in its own task, so a slow phone never holds up the game. The lock keeps
+// endLocalStatus from stopping the server mid-request.
+SemaphoreHandle_t serverLock;
+// The server's own status buffer; statusScratch belongs to the main loop (Bluetooth).
+char httpScratch[STATUS_CAPACITY];
 const Pet* currentPet = nullptr;
-uint32_t overUntil = 0;
-bool goalPending = false;
+volatile uint32_t overUntil = 0;  // written by the server task
+volatile bool goalPending = false;
 constexpr uint32_t OVER_HOLD_MS = 120000;  // the phone refreshes every 15 s while over
 
 void limit() {
@@ -32,7 +37,7 @@ void limit() {
 }
 
 void status(const Pet& pet) {
-  char* payload = statusScratch;
+  char* payload = httpScratch;
   const int length = buildStatus(pet, payload, STATUS_CAPACITY);
   if (length < 0) {
     server.send(500, "application/json", "{\"error\":\"status too large\"}");
@@ -93,6 +98,17 @@ void beginLocalStatus(const Pet& pet) {
   server.on("/limit", HTTP_POST, limit);
   server.onNotFound([] { portrait(*currentPet); });
   server.begin();
+  if (!serverLock) {
+    serverLock = xSemaphoreCreateMutex();
+    xTaskCreatePinnedToCore([](void*) {
+      for (;;) {
+        xSemaphoreTake(serverLock, portMAX_DELAY);
+        if (started) server.handleClient();
+        xSemaphoreGive(serverLock);
+        delay(2);
+      }
+    }, "http", 6144, nullptr, 1, nullptr, 0);
+  }
   started = true;
   Serial.printf("[local-status] http://%s/status\n", WiFi.localIP().toString().c_str());
 }
@@ -164,16 +180,16 @@ bool takePhoneGoal() {
 
 void endLocalStatus() {
   if (!started) return;
+  xSemaphoreTake(serverLock, portMAX_DELAY);
   server.stop();
   MDNS.end();
   started = false;
+  xSemaphoreGive(serverLock);
 }
 
 void updateLocalStatus(const Pet& pet) {
   if (!started && WiFi.status() == WL_CONNECTED) {
     beginLocalStatus(pet);
-    return;
   }
-  if (started) server.handleClient();
 }
 #endif

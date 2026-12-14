@@ -5,10 +5,11 @@
 class Pet;
 
 constexpr size_t STATUS_CAPACITY = 2600;
-// Scratch for building status, shared by Wi-Fi and Bluetooth. Main loop only.
+// Scratch for building Bluetooth status. Main loop only.
 extern char statusScratch[STATUS_CAPACITY];
 
 void beginLocalStatus(const Pet& pet);
+// Starts the server once Wi-Fi is up; it then serves from its own task on core 0.
 void updateLocalStatus(const Pet& pet);
 // Frees port 80 for the Wi-Fi setup page.
 void endLocalStatus();

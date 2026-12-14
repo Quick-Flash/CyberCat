@@ -20,7 +20,8 @@ class LGFX : public lgfx::LGFX_Device {
       auto cfg = _bus.config();
       cfg.spi_host    = SPI2_HOST;  // HSPI
       cfg.spi_mode    = 0;
-      cfg.freq_write  = 40000000;
+      // 80 MHz is tested on the E32R24P; the CYDs stay at the usual 40 MHz.
+      cfg.freq_write  = CYBERCAT_BOARD == BOARD_E32R24P ? 80000000 : 40000000;
       cfg.freq_read   = 16000000;
       cfg.spi_3wire   = false;
       cfg.use_lock    = true;
