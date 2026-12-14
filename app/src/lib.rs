@@ -11,7 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 use zgui::prelude::*;
-use zgui_ui::{ButtonProps, ButtonVariant, InputProps};
+use zgui_ui::prelude::Binding;
+use zgui_ui::{ButtonProps, ButtonVariant, InputProps, SwitchProps};
 use zgui_ui_tokens::{Theme, ThemeProviderProps};
 use zgui_image::ImageBytes;
 
@@ -628,15 +629,7 @@ fn Settings() -> impl IntoView {
             column(class="card") {
                 row(class="toggle-row") {
                     text(class="section grow") {"Care alerts"}
-                    text(class="badge",class:badge-on=move ||care_enabled.get()) {{move ||if care_enabled.get() {"On"} else {"Off"}}}
-                }
-                text(class="hint") {{move ||if care_enabled.get() {
-                    "You get a notification when a cat gets sick, needs the vet, or runs low on food, play, energy, health, or love, even with the app closed. CyberCat is checked about every 15 minutes over Wi‑Fi, or Bluetooth when you are away from Wi‑Fi."
-                } else {
-                    "Turn on to get a notification when a cat gets sick, needs the vet, or runs low on something, even with the app closed."
-                }}}
-                Button(variant=ButtonVariant::Secondary,on:click=move |_| {
-                    let enabled = !care_state.care_enabled.get_untracked();
+                    Switch(a11y:label="Care alerts",checked=Binding::controlled(Signal::derive_local(move ||care_enabled.get()), move |enabled: bool| {
                     care_state.care_enabled.set(enabled);
                     if let Some(path) = &care_state.care_file {
                         let _ = std::fs::write(path, if enabled {"on"} else {"off"});
@@ -646,7 +639,13 @@ fn Settings() -> impl IntoView {
                     if let Err(error) = scanner::configure_care(enabled, &address, &id) {
                         care_state.message.set(error);
                     }
-                }) {{move ||if care_enabled.get() {"Turn off"} else {"Turn on"}}}
+                    }))
+                }
+                text(class="hint") {{move ||if care_enabled.get() {
+                    "On: you get a notification when a cat gets sick, needs the vet, or runs low on food, play, energy, health, or love, even with the app closed. CyberCat is checked about every 15 minutes over Wi‑Fi, or Bluetooth when you are away from Wi‑Fi."
+                } else {
+                    "Off: no notifications. Turn on to hear when a cat gets sick, needs the vet, or runs low on something, even with the app closed."
+                }}}
             }
             column(class="card") {
                 text(class="section") {"Updates"}
@@ -805,15 +804,16 @@ fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
                 Button(on:click=move |_| limits_command(limits, message, serde_json::json!({"op": "access"}))) {"Allow usage access"}
             } else {
                 row(class="toggle-row") {
-                    column(class="grow") {
-                        text(class="section") {{move ||if limits.with(|l| l.enabled) {"Tracking on"} else {"Tracking off"}}}
-                        text(class="hint") {"Checks only while the screen is on."}
-                    }
-                    Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_| {
-                        let on = !limits.with_untracked(|l| l.enabled);
+                    text(class="section grow") {"App tracking"}
+                    Switch(a11y:label="App tracking",checked=Binding::controlled(Signal::derive_local(move ||limits.with(|l| l.enabled)), move |on: bool| {
                         limits_command(limits, message, serde_json::json!({"op": "enable", "on": on}));
-                    }) {{move ||if limits.with(|l| l.enabled) {"Pause"} else {"Turn on"}}}
+                    }))
                 }
+                text(class="hint") {{move ||if limits.with(|l| l.enabled) {
+                    "On: limits and good apps count, checked only while the screen is on."
+                } else {
+                    "Off: nothing is tracked, and your cat ignores phone use."
+                }}}
             }
         }
         BedtimeCard(limits=limits,message=message)
@@ -883,11 +883,15 @@ fn BedtimeCard(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<St
         column(class="card") {
             row(class="toggle-row") {
                 text(class="section grow") {"Bedtime"}
-                text(class="badge",class:badge-on=move ||limits.with(|l| l.bedtime)) {{move ||if limits.with(|l| l.bedtime) {"On"} else {"Off"}}}
+                Switch(a11y:label="Bedtime",checked=Binding::controlled(Signal::derive_local(move ||limits.with(|l| l.bedtime)), move |on: bool| send(on)))
             }
             text(class="hint") {{move ||{
                 let (start, end) = limits.with(|l| (l.bed_start, l.bed_end));
-                format!("From {start}:00 to {end}:00 any limited app counts as over its limit: reminders every minute, and your cat sulks.")
+                if limits.with(|l| l.bedtime) {
+                    format!("On: from {start}:00 to {end}:00 any limited app counts as over its limit: reminders every minute, and your cat sulks.")
+                } else {
+                    format!("Off. When on, from {start}:00 to {end}:00 any limited app counts as over its limit.")
+                }
             }}}
             row(class="button-row") {
                 column(class="field") {
@@ -900,7 +904,6 @@ fn BedtimeCard(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<St
                 }
             }
             row(class="button-row") {
-                Button(variant=ButtonVariant::Secondary,on:click=move |_| send(!limits.with_untracked(|l| l.bedtime))) {{move ||if limits.with(|l| l.bedtime) {"Turn off"} else {"Turn on"}}}
                 Button(on:click=move |_| send(limits.with_untracked(|l| l.bedtime))) {"Save hours"}
             }
         }

@@ -42,5 +42,3 @@
 .field-label { font-size: 13px; font-weight: 600; color: var(--cc-muted); }
 .app-choice { justify-content: flex-start; }
 .tabs .tab-selected { color: var(--cc-accent); font-weight: 700; background: none; }
-.badge { padding: 3px 10px; border-radius: 10px; font-size: 13px; font-weight: 700; background: var(--cc-track); color: var(--cc-muted); }
-.badge-on { background: var(--cc-good); color: var(--cc-ink); }
