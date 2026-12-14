@@ -206,7 +206,6 @@ void Pet::annoy(uint8_t loveLoss) {
   auto& love = _house.affection[_house.selected];
   love = max(0, int(love) - loveLoss);
   changed(true);
-  save();
 }
 
 void Pet::toyPlay() {
@@ -219,7 +218,6 @@ void Pet::cheer(uint8_t loveGain) {
   auto& love = _house.affection[_house.selected];
   love = min(100, int(love) + loveGain);
   changed(true);
-  save();
 }
 
 Social Pet::meet(uint8_t other, uint8_t roll) const {
@@ -711,7 +709,6 @@ void Pet::rewardGame(uint8_t coins) {
   if (!coins) return;
   _house.coins = min(9999, int(_house.coins) + coins);
   changed(true);
-  save();
 }
 
 uint8_t Pet::price(Decor item) {
