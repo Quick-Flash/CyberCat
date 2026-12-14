@@ -4,6 +4,7 @@
 #include "icons.h"
 #include "theme.h"
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 #include <time.h>
 #ifdef CYBERCAT_LOCAL_STATUS
 #include <WiFi.h>
@@ -14,6 +15,31 @@ static bool phoneGoalMet() { return takePhoneGoal(); }
 static bool phoneAgitated() { return false; }
 static bool phoneGoalMet() { return false; }
 #endif
+
+// One cat as drawCatPose wants it.
+struct CatDraw {
+  CatDraw() = default;
+  CatDraw(int x, int y, const CatPose& pose, float settle, float roll, float walk, int direction, float phase,
+          float reach, bool reachesUp)
+      : x(x), y(y), pose(pose), settle(settle), roll(roll), walk(walk), direction(direction), phase(phase),
+        reach(reach), reachesUp(reachesUp) {}
+  int x = 0, y = 0;
+  CatPose pose;
+  float settle = 0, roll = 0, walk = 0;
+  int direction = 1;
+  float phase = 0, reach = 0;
+  bool reachesUp = false;
+};
+
+// Everything the room needs to draw one frame, worked out once by renderStage.
+struct RoomFrame {
+  uint32_t now = 0;
+  float t = 0;
+  bool asleep = false, bowl = false, purr = false, otherHeart = false, otherBowl = false, socialMark = false;
+  int bowlLevel = 0, headTop = 0, catFloor = 0, otherFloor = 0;
+  CatDraw cat, other;
+  Reaction bubble = Reaction::None;
+};
 
 namespace {
 
@@ -445,7 +471,7 @@ void drawShopPreview(lgfx::LovyanGFX& g, int x, int y, int item, bool furniture,
   }
   switch (item) {
     case 0:
-      g.drawWideLine(x - 8, y + 6, x + 4, y - 3, 5, blue);
+      wideLine(g, x - 8, y + 6, x + 4, y - 3, 5, blue);
       g.fillCircle(x + 9, y - 7, 2, pal::red);
       break;
     case 1:
@@ -545,6 +571,26 @@ const char* stageName(Stage s) {
 
 }  // namespace
 
+// The stage is drawn a strip at a time, so the full 240×199 canvas (95 KB) never exists. Two
+// strip buffers take turns: while DMA sends one to the screen, the next strip is drawn into the
+// other. The sprite is aimed so the strip's rows sit at their real y, and clipped to them; draw
+// must only read state, since it runs once per strip.
+template <typename Draw>
+void Ui::present(int screenY, int height, Draw draw) const {
+  _lcd.startWrite();
+  for (int top = 0, turn = 0; top < height; top += STRIP_ROWS, turn ^= 1) {
+    const int rows = min(STRIP_ROWS, height - top);
+    uint8_t* strip = _strips[turn];
+    // pushImageDMA waits for the previous send first, so the buffer drawn into here,
+    // sent two strips ago, is free again.
+    _stage.setBuffer(strip - top * W * 2, W, height, 16);
+    _stage.setClipRect(0, top, W, rows);
+    draw();
+    _lcd.pushImageDMA(0, screenY + top, W, rows, reinterpret_cast<const lgfx::swap565_t*>(strip));
+  }
+  _lcd.endWrite();  // waits for the last send, so both buffers are free for the next frame
+}
+
 void renderCatPortrait(lgfx::LovyanGFX& target, const Pet& pet, uint8_t cat, int top) {
   CatPose pose;
   pose.scale = catScale(pet.stage(cat));
@@ -565,11 +611,7 @@ void Ui::begin() {
   if (prefs.begin("clock", true)) _clock12Hour = prefs.getBool("12hour", false);
   prefs.end();
   _stage.setColorDepth(16);
-  if (!_stage.createSprite(W, STAGE_H)) {
-    Serial.println("[ui] low memory, using 8-bit stage");
-    _stage.setColorDepth(8);
-    _stage.createSprite(W, STAGE_H);
-  }
+  for (auto& strip : _strips) strip = static_cast<uint8_t*>(heap_caps_malloc(W * STRIP_ROWS * 2, MALLOC_CAP_DMA));
 #if USE_RGB_LED
   for (int pin : {PIN_LED_R, PIN_LED_G, PIN_LED_B}) {
     pinMode(pin, OUTPUT);
@@ -770,38 +812,49 @@ void Ui::drawClock(bool force) {
   drawLcdClock(_lcd, clock, period, (CLOCK_X + OPTIONS_X) / 2, HEADER_H / 2, HEADER_CLOCK_SCALE);
 }
 
-void Ui::drawIdleClock(uint32_t now) {
+Ui::IdleClockLayout Ui::idleClockLayout(uint32_t now) const {
+  IdleClockLayout clock;
   const uint32_t elapsed = now - _idleClockAt;
   const float glide = _idleClockExitAt ? _idleClockExitFrom * (1 - min(1.0f, (now - _idleClockExitAt) / float(CLOCK_WAKE_MS)))
                                      : min(1.0f, elapsed / float(CLOCK_GLIDE_MS));
-  const float progress = ease(glide);
+  clock.progress = ease(glide);
   const time_t stamp = time(nullptr);
   tm local{};
   const int minute = stamp >= 1700000000 && localtime_r(&stamp, &local) ? local.tm_hour * 60 + local.tm_min : -1;
-  char clock[6];
-  const char* period = formatClock(clock, sizeof(clock), minute, _clock12Hour);
-  const int x = lroundf((CLOCK_X + OPTIONS_X) * (1 - progress) / 2 + W * progress / 2);
-  const int y = lroundf(HEADER_H / 2 + (STAGE_Y + STAGE_H / 2 - HEADER_H / 2) * progress);
-  const float size = HEADER_CLOCK_SCALE + 0.80f * progress;
+  clock.period = formatClock(clock.text, sizeof(clock.text), minute, _clock12Hour);
+  clock.x = lroundf((CLOCK_X + OPTIONS_X) * (1 - clock.progress) / 2 + W * clock.progress / 2);
+  clock.y = lroundf(HEADER_H / 2 + (STAGE_Y + STAGE_H / 2 - HEADER_H / 2) * clock.progress);
+  clock.size = HEADER_CLOCK_SCALE + 0.80f * clock.progress;
+  return clock;
+}
+
+// The parts of the idle clock outside the stage: the darkening surround and the clock while it
+// is still in the header. Once per frame, before the stage is drawn.
+void Ui::frameIdleClock(uint32_t now) {
+  const IdleClockLayout clock = idleClockLayout(now);
   const uint16_t surround = rgb(57, 51, 78);
   if (!_idleClockFramed || _idleClockExitAt) {
-    _lcd.fillRect(0, 0, W, STAGE_Y, blend(HEADER_BG, surround, progress));
-    _lcd.fillRect(0, STAGE_Y + STAGE_H, W, 320 - STAGE_Y - STAGE_H, blend(BG, surround, progress));
-    if (elapsed >= CLOCK_GLIDE_MS) _idleClockFramed = true;
+    _lcd.fillRect(0, 0, W, STAGE_Y, blend(HEADER_BG, surround, clock.progress));
+    _lcd.fillRect(0, STAGE_Y + STAGE_H, W, 320 - STAGE_Y - STAGE_H, blend(BG, surround, clock.progress));
+    if (now - _idleClockAt >= CLOCK_GLIDE_MS) _idleClockFramed = true;
   }
-  if (progress < 0.5f) drawRoomHud(now);
-  if (y < STAGE_Y + 29) {
+  if (clock.y < STAGE_Y + 29) {
     _lcd.setClipRect(0, 0, W, STAGE_Y);
-    drawLcdClock(_lcd, clock, period, x, y, size);
+    drawLcdClock(_lcd, clock.text, clock.period, clock.x, clock.y, clock.size);
     _lcd.clearClipRect();
   }
-  if (progress > 0.55f) {
-    const int halfWidth = lroundf(78 * size) + (*period ? 8 : 0);
-    const int halfHeight = lroundf(27 * size);
-    _stage.fillRectAlpha(x - halfWidth, y - STAGE_Y - halfHeight, 2 * halfWidth, 2 * halfHeight,
-                         lroundf(92 * ease((progress - 0.55f) / 0.45f)), rgb(19, 21, 35));
+}
+
+void Ui::drawIdleClock(uint32_t now) const {
+  const IdleClockLayout clock = idleClockLayout(now);
+  if (clock.progress < 0.5f) drawRoomHud(now);
+  if (clock.progress > 0.55f) {
+    const int halfWidth = lroundf(78 * clock.size) + (*clock.period ? 8 : 0);
+    const int halfHeight = lroundf(27 * clock.size);
+    _stage.fillRectAlpha(clock.x - halfWidth, clock.y - STAGE_Y - halfHeight, 2 * halfWidth, 2 * halfHeight,
+                         lroundf(92 * ease((clock.progress - 0.55f) / 0.45f)), rgb(19, 21, 35));
   }
-  drawLcdClock(_stage, clock, period, x, y - STAGE_Y, size);
+  drawLcdClock(_stage, clock.text, clock.period, clock.x, clock.y - STAGE_Y, clock.size);
 }
 
 void Ui::trackFeedback(uint32_t now) {
@@ -1195,11 +1248,12 @@ void Ui::drawPlacement(const char* message) {
 }
 
 void Ui::renderPlacement() {
-  drawRoom(_darkness);
-  constexpr uint16_t marker = rgb(252, 247, 221);
-  const int x = _decorPreviewX;
-  _stage.fillTriangle(x - 5, ROOM_FLOOR_Y + 12, x + 5, ROOM_FLOOR_Y + 12, x, ROOM_FLOOR_Y + 4, marker);
-  _stage.pushSprite(&_lcd, 0, STAGE_Y);
+  present(STAGE_Y, STAGE_H, [this] {
+    drawRoom(_darkness);
+    constexpr uint16_t marker = rgb(252, 247, 221);
+    const int x = _decorPreviewX;
+    _stage.fillTriangle(x - 5, ROOM_FLOOR_Y + 12, x + 5, ROOM_FLOOR_Y + 12, x, ROOM_FLOOR_Y + 4, marker);
+  });
 }
 
 void Ui::movePlacement(int x) {
@@ -1389,14 +1443,13 @@ void Ui::drawName() {
 }
 
 void Ui::drawNameEntry(const char* message) {
-  _stage.fillRect(0, 0, W, NAME_H, BG);
-  _stage.setTextDatum(textdatum_t::middle_center);
-  _stage.setFont(&fonts::FreeSansBold12pt7b);
-  _stage.setTextColor(pal::ink);
-  _stage.drawString(_nameDraft[0] ? _nameDraft : _creatingCat ? "Type a name" : _pet.name(_pet.selected()), W / 2, NAME_H / 2);
-  _lcd.setClipRect(0, NAME_Y, W, NAME_H);
-  _stage.pushSprite(&_lcd, 0, NAME_Y);
-  _lcd.clearClipRect();
+  present(NAME_Y, NAME_H, [this] {
+    _stage.fillRect(0, 0, W, NAME_H, BG);
+    _stage.setTextDatum(textdatum_t::middle_center);
+    _stage.setFont(&fonts::FreeSansBold12pt7b);
+    _stage.setTextColor(pal::ink);
+    _stage.drawString(_nameDraft[0] ? _nameDraft : _creatingCat ? "Type a name" : _pet.name(_pet.selected()), W / 2, NAME_H / 2);
+  });
 
   const int messageX = 6 + 4 * KEY_W;
   const int messageY = KEY_TOP + 4 * KEY_H;
@@ -1417,48 +1470,48 @@ void Ui::drawProfile(bool full, const char* message) {
     _lcd.setTextColor(pal::white);
     _lcd.drawString(_nameDraft, W / 2, HEADER_H / 2);
   }
-  _stage.fillScreen(BG);
-  _stage.fillRoundRect(24, 3, W - 48, 77, 12, rgb(239, 223, 206));
-  _stage.fillEllipse(W / 2 + 9, 72, 38, 4, rgb(219, 196, 180));
-  CatPose preview;
-  preview.scale = 0.65f;
-  colorCat(preview, _draftCoat, _draftFeatures);
-  drawCatSitting(_stage, W / 2 - 5, 73, preview);
-  _stage.setFont(&fonts::Font2);
-  _stage.setTextDatum(textdatum_t::middle_center);
-  const char* labels[] = {"Coat", "Body", "Ears", "Belly", "Gender"};
-  const char* values[] = {
-    COAT_NAMES[static_cast<int>(_draftCoat)], BODY_NAMES[static_cast<int>(_draftFeatures.body)],
-    EAR_NAMES[static_cast<int>(_draftFeatures.ears)], BELLY_NAMES[static_cast<int>(_draftFeatures.belly)],
-    GENDER_NAMES[static_cast<int>(_draftGender)],
-  };
-  for (int row = 0; row < 5; ++row) {
-    const int y = PROFILE_Y + row * PROFILE_GAP;
-    _stage.fillRoundRect(14, y, 42, PROFILE_ROW_H, 5, HEADER_BG);
-    _stage.fillRoundRect(184, y, 42, PROFILE_ROW_H, 5, HEADER_BG);
-    _stage.setTextColor(pal::white);
-    _stage.drawString("<", 35, y + PROFILE_ROW_H / 2);
-    _stage.drawString(">", 205, y + PROFILE_ROW_H / 2);
-    char text[26];
-    snprintf(text, sizeof(text), "%s %s", labels[row], values[row]);
-    _stage.setTextColor(pal::ink);
-    _stage.drawString(text, W / 2, y + PROFILE_ROW_H / 2);
-  }
-  _stage.pushSprite(&_lcd, 0, HEADER_H);
+  present(HEADER_H, STAGE_H, [this] {
+    _stage.fillScreen(BG);
+    _stage.fillRoundRect(24, 3, W - 48, 77, 12, rgb(239, 223, 206));
+    _stage.fillEllipse(W / 2 + 9, 72, 38, 4, rgb(219, 196, 180));
+    CatPose preview;
+    preview.scale = 0.65f;
+    colorCat(preview, _draftCoat, _draftFeatures);
+    drawCatSitting(_stage, W / 2 - 5, 73, preview);
+    _stage.setFont(&fonts::Font2);
+    _stage.setTextDatum(textdatum_t::middle_center);
+    const char* labels[] = {"Coat", "Body", "Ears", "Belly", "Gender"};
+    const char* values[] = {
+      COAT_NAMES[static_cast<int>(_draftCoat)], BODY_NAMES[static_cast<int>(_draftFeatures.body)],
+      EAR_NAMES[static_cast<int>(_draftFeatures.ears)], BELLY_NAMES[static_cast<int>(_draftFeatures.belly)],
+      GENDER_NAMES[static_cast<int>(_draftGender)],
+    };
+    for (int row = 0; row < 5; ++row) {
+      const int y = PROFILE_Y + row * PROFILE_GAP;
+      _stage.fillRoundRect(14, y, 42, PROFILE_ROW_H, 5, HEADER_BG);
+      _stage.fillRoundRect(184, y, 42, PROFILE_ROW_H, 5, HEADER_BG);
+      _stage.setTextColor(pal::white);
+      _stage.drawString("<", 35, y + PROFILE_ROW_H / 2);
+      _stage.drawString(">", 205, y + PROFILE_ROW_H / 2);
+      char text[26];
+      snprintf(text, sizeof(text), "%s %s", labels[row], values[row]);
+      _stage.setTextColor(pal::ink);
+      _stage.drawString(text, W / 2, y + PROFILE_ROW_H / 2);
+    }
+  });
   if (full || message) {
     const int footerY = HEADER_H + STAGE_H;
-    _stage.fillRect(0, 0, W, 320 - footerY, BG);
-    _stage.setTextColor(pal::ink);
-    if (message) _stage.drawString(message, W / 2, 18);
-    for (int i = 0; i < 2; ++i) {
-      const int x = i ? 128 : 14;
-      _stage.fillRoundRect(x, BACK_ROW_Y - footerY, 98, OPTION_ROW_H, 8, HEADER_BG);
-      _stage.setTextColor(pal::white);
-      _stage.drawString(i ? "Start" : "Back", x + 49, BACK_ROW_Y - footerY + OPTION_ROW_H / 2);
-    }
-    _lcd.setClipRect(0, footerY, W, 320 - footerY);
-    _stage.pushSprite(&_lcd, 0, footerY);
-    _lcd.clearClipRect();
+    present(footerY, 320 - footerY, [this, footerY, message] {
+      _stage.fillRect(0, 0, W, 320 - footerY, BG);
+      _stage.setTextColor(pal::ink);
+      if (message) _stage.drawString(message, W / 2, 18);
+      for (int i = 0; i < 2; ++i) {
+        const int x = i ? 128 : 14;
+        _stage.fillRoundRect(x, BACK_ROW_Y - footerY, 98, OPTION_ROW_H, 8, HEADER_BG);
+        _stage.setTextColor(pal::white);
+        _stage.drawString(i ? "Start" : "Back", x + 49, BACK_ROW_Y - footerY + OPTION_ROW_H / 2);
+      }
+    });
   }
 }
 
@@ -1848,7 +1901,7 @@ float Ui::roomDarkness(float outdoors, float shadePosition) const {
   return _roomLight[_roomCat] ? dark * 0.22f : dark;
 }
 
-void Ui::drawRoom(float outdoorDarkness) {
+void Ui::drawRoom(float outdoorDarkness) const {
   auto& g = _stage;
   constexpr int lift = ROOM_GROUND_SHIFT;
   const bool lit = _roomLight[_roomCat];
@@ -1883,7 +1936,12 @@ void Ui::drawRoom(float outdoorDarkness) {
   const uint16_t sky = blend(rgb(105, 171, 225), rgb(20, 24, 56), outdoorDarkness);
   const uint16_t horizon = blend(rgb(246, 221, 177), rgb(78, 73, 118), outdoorDarkness);
   g.fillRoundRect(wx - 5, wy - 5, ww + 10, wh + 10, 4, frame);
-  g.setClipRect(wx, wy, ww, wh);
+  // Clip to the window inside the current strip, then put the strip's clip back.
+  int32_t clipX, clipY, clipW, clipH;
+  g.getClipRect(&clipX, &clipY, &clipW, &clipH);
+  const int windowTop = max<int>(wy, clipY), windowBottom = min<int>(wy + wh, clipY + clipH);
+  if (windowBottom <= windowTop) g.setClipRect(0, clipY, 0, 0);
+  else g.setClipRect(wx, windowTop, ww, windowBottom - windowTop);
   for (int y = 0; y < 32; y += 3) g.fillRect(wx, wy + y, ww, 3, blend(sky, horizon, y / 32.0f));
   const uint16_t stars = blend(sky, rgb(239, 227, 185), outdoorDarkness);
   for (int i = 0; i < 10; ++i) g.drawPixel(wx + 2 + (7 + i * 19) % 54, wy + 3 + i * 11 % 22, stars);
@@ -1912,7 +1970,7 @@ void Ui::drawRoom(float outdoorDarkness) {
     g.fillTriangle(wx + x - 4, base, wx + x + 4, base, wx + x, base - height, pines);
     g.fillTriangle(wx + x - 3, base - 4, wx + x + 3, base - 4, wx + x, base - height - 2, pines);
   }
-  g.clearClipRect();
+  g.setClipRect(clipX, clipY, clipW, clipH);
   g.fillRect(wx + ww / 2 - 1, wy, 3, wh, frame);
   g.fillRect(wx, wy + wh / 2, ww, 2, frame);
   g.fillRoundRect(wx - 8, wy + wh + 1, ww + 16, 5, 2, frame);
@@ -2194,9 +2252,10 @@ void Ui::renderStage() {
   _shadePosition += constrain(float(_roomShade[_roomCat]) - _shadePosition, -shadeStep, shadeStep);
   const float lightDelta = elapsed / 4500.0f;
   _darkness += constrain(daylightDarkness(asleep) - _darkness, -lightDelta, lightDelta);
-  drawRoom(_darkness);
   const float catDark = roomDarkness(_darkness, _shadePosition) * CAT_NIGHT_SHADE;
 
+  RoomFrame frame;
+  frame.now = now;
   CatPose pose;
   pose.dark = catDark;
   pose.scale = catScale(_pet.stage()) * (1 - 0.23f * _perchHeight / PERCH_HEIGHT);
@@ -2263,7 +2322,8 @@ void Ui::renderStage() {
       if (asleep) break;
       const uint32_t chewAge = mealApproach ? 0 : mealAge - animation().approach;
       const float chew = float(chewAge) / animLength(Reaction::Eat);
-      drawBowl(_stage, animation().bowlX, ROOM_FLOOR_Y + 2, max(0, 3 - int(chew * 4)));
+      frame.bowl = true;
+      frame.bowlLevel = max(0, 3 - int(chew * 4));
       pose.look = 3 * mealDirection;
       if (!mealApproach) {
         const float lean = min(1.0f, min(chew, 1 - chew) * 9);
@@ -2279,12 +2339,7 @@ void Ui::renderStage() {
         pose.eyes = CatPose::Eyes::Happy;
         pose.blush = true;
       }
-      for (int i = 0; i < 3; i++) {
-        float p = t * 1.4f - i * 0.2f;
-        if (p < 0 || p > 1) continue;
-        int hx = catX - 20 + i * 20 + int(sinf(p * 6 + i) * 6);
-        drawHeart(_stage, hx, headTop + 10 - int(p * 40), 5 + i % 2, pal::red);
-      }
+      frame.purr = true;
       break;
     case Reaction::NotHungry:
     case Reaction::TooTired:
@@ -2372,18 +2427,19 @@ void Ui::renderStage() {
     if (otherAnim.kind == Reaction::Purr && !otherAsleep) {
       companion.eyes = CatPose::Eyes::Happy;
       companion.blush = true;
-      drawHeart(_stage, lroundf(_otherX) + 14, ROOM_FLOOR_Y - lroundf(_otherPerchHeight) - 57, 4, pal::pink);
+      frame.otherHeart = true;
     } else if (otherAnim.kind == Reaction::Eat) {
       companion.mouth = now / 170 % 2 ? CatPose::Mouth::Open : CatPose::Mouth::Smile;
-      drawBowl(_stage, lroundf(_otherX) + (_otherX < W / 2 ? -28 : 28), ROOM_FLOOR_Y - lroundf(_otherPerchHeight), 2);
+      frame.otherBowl = true;
     }
     const int otherJump = lroundf(visitorLeap.lift * visitorPounce.lift) + (visitingAction ? lroundf(max(0.0f, -socialBeat) * (_social == Social::Play ? 11 : 5)) : 0);
-    drawCatPose(_stage, lroundf(_otherX), ROOM_FLOOR_Y - lroundf(_otherPerchHeight) - otherJump, companion, ease(_otherSettle),
-                sleepingRoll(now - _otherSleepStarted),
-                otherWalk, otherScratching ? -postSide : visitingAction ? -_socialDirection : visitorPounce.active() ? (visitorPounce.to < visitorPounce.from ? -1 : 1) : _otherWalkTo < _otherWalkFrom ? -1 : 1,
-                visitingAction ? socialTime * 0.009f : progress * 4 * PI,
-                visitingAction ? max(0.0f, -socialBeat) * 0.55f : visitorLeap.reach,
-                !visitingAction && visitorPounce.reachesUp);
+    frame.other = CatDraw(lroundf(_otherX), ROOM_FLOOR_Y - lroundf(_otherPerchHeight) - otherJump, companion, ease(_otherSettle),
+                   sleepingRoll(now - _otherSleepStarted), otherWalk,
+                   otherScratching ? -postSide : visitingAction ? -_socialDirection : visitorPounce.active() ? (visitorPounce.to < visitorPounce.from ? -1 : 1) : _otherWalkTo < _otherWalkFrom ? -1 : 1,
+                   visitingAction ? socialTime * 0.009f : progress * 4 * PI,
+                   visitingAction ? max(0.0f, -socialBeat) * 0.55f : visitorLeap.reach,
+                   !visitingAction && visitorPounce.reachesUp);
+    frame.otherFloor = ROOM_FLOOR_Y - lroundf(_otherPerchHeight);
   }
 
   const int socialJump = visitingAction ? lroundf(max(0.0f, socialBeat) * (_social == Social::Play ? 11 : 5)) : 0;
@@ -2395,15 +2451,58 @@ void Ui::renderStage() {
       fulfillWish(Wish::Play);
     }
   }
-  drawCatPose(_stage, catX, catFloor - socialJump - lroundf(roomPounce.lift * laserPounce().lift), pose,
-              ease(_settle), _sleepRoll, meal ? 1.0f : visitingAction ? socialApproach : ease(_walkBlend) * (1 - _settle),
-              scratching ? -postSide : visitingAction ? _socialDirection : laserPounce().active() ? pounceDirection : _walkDirection,
-              visitingAction ? socialTime * 0.009f : _walkPhase,
-              visitingAction ? max(0.0f, socialBeat) * 0.55f : roomPounce.reach,
-              !visitingAction && laserPounce().reachesUp);
-  drawRoomBall(now, catX, catFloor, pose);
-  drawRoomNames(catX);
-  if (visitingAction && socialTime >= SOCIAL_APPROACH_MS && fabsf(socialBeat) > 0.75f) {
+  frame.cat = CatDraw(catX, catFloor - socialJump - lroundf(roomPounce.lift * laserPounce().lift), pose,
+               ease(_settle), _sleepRoll, meal ? 1.0f : visitingAction ? socialApproach : ease(_walkBlend) * (1 - _settle),
+               scratching ? -postSide : visitingAction ? _socialDirection : laserPounce().active() ? pounceDirection : _walkDirection,
+               visitingAction ? socialTime * 0.009f : _walkPhase,
+               visitingAction ? max(0.0f, socialBeat) * 0.55f : roomPounce.reach,
+               !visitingAction && laserPounce().reachesUp);
+  frame.catFloor = catFloor;
+  frame.headTop = headTop;
+  frame.t = t;
+  frame.asleep = asleep;
+  frame.socialMark = visitingAction && socialTime >= SOCIAL_APPROACH_MS && fabsf(socialBeat) > 0.75f;
+
+  // Speech bubble for reactions and for needs while idle
+  if (animation().kind == Reaction::NotHungry || animation().kind == Reaction::TooTired || animation().kind == Reaction::WokeUp) {
+    frame.bubble = animation().kind;
+  } else if (animation().kind == Reaction::None && !asleep && !visitingAction && (now / 4000) % 2) {
+    const PetStats& st = _pet.stats();
+    if (st.food < 250) frame.bubble = Reaction::Eat;
+    else if (st.energy < 200) frame.bubble = Reaction::FellAsleep;
+    else if (st.fun < 250) frame.bubble = Reaction::Play;
+  }
+
+  layoutRoomNames(catX);
+  if (_idleClockAt) frameIdleClock(now);
+  present(STAGE_Y, STAGE_H, [&] { drawRoomFrame(frame); });
+}
+
+// Draws one room frame from what renderStage worked out; runs once per strip, so reads only.
+void Ui::drawRoomFrame(const RoomFrame& f) const {
+  const uint32_t now = f.now;
+  const int catX = f.cat.x;
+  drawRoom(_darkness);
+  if (f.bowl) drawBowl(_stage, animation().bowlX, ROOM_FLOOR_Y + 2, f.bowlLevel);
+  if (f.purr) {
+    for (int i = 0; i < 3; i++) {
+      float p = f.t * 1.4f - i * 0.2f;
+      if (p < 0 || p > 1) continue;
+      int hx = catX - 20 + i * 20 + int(sinf(p * 6 + i) * 6);
+      drawHeart(_stage, hx, f.headTop + 10 - int(p * 40), 5 + i % 2, pal::red);
+    }
+  }
+  if (_visiting) {
+    if (f.otherHeart) drawHeart(_stage, f.other.x + 14, f.otherFloor - 57, 4, pal::pink);
+    if (f.otherBowl) drawBowl(_stage, f.other.x + (f.other.x < W / 2 ? -28 : 28), f.otherFloor, 2);
+    drawCatPose(_stage, f.other.x, f.other.y, f.other.pose, f.other.settle, f.other.roll, f.other.walk, f.other.direction,
+                f.other.phase, f.other.reach, f.other.reachesUp);
+  }
+  drawCatPose(_stage, f.cat.x, f.cat.y, f.cat.pose, f.cat.settle, f.cat.roll, f.cat.walk, f.cat.direction,
+              f.cat.phase, f.cat.reach, f.cat.reachesUp);
+  drawRoomBall(now, catX, f.catFloor, f.cat.pose);
+  drawRoomNames();
+  if (f.socialMark) {
     const int center = lroundf((_catX + _otherX) * 0.5f);
     if (_social == Social::Play) drawHeart(_stage, center, ROOM_FLOOR_Y - 43, 4, pal::pink);
     else {
@@ -2412,7 +2511,7 @@ void Ui::renderStage() {
     }
   }
 
-  if (asleep && _settle >= 1.0f) {
+  if (f.asleep && _settle >= 1.0f) {
     // Floating "z z Z"
     _stage.setTextColor(pal::white);
     _stage.setTextDatum(textdatum_t::middle_center);
@@ -2420,26 +2519,15 @@ void Ui::renderStage() {
       float p = fmodf(now * 0.0004f + i / 3.0f, 1.0f);
       if (p > 0.6f) _stage.setFont(&fonts::FreeSansBold9pt7b);
       else _stage.setFont(&fonts::Font2);
-      _stage.drawString("z", catX - 30 + int(p * 40), catFloor - 50 - int(p * 50));
+      _stage.drawString("z", catX - 30 + int(p * 40), f.catFloor - 50 - int(p * 50));
     }
   }
 
-  // Speech bubble for reactions and for needs while idle
-  Reaction bubble = Reaction::None;
-  if (animation().kind == Reaction::NotHungry || animation().kind == Reaction::TooTired || animation().kind == Reaction::WokeUp) {
-    bubble = animation().kind;
-  } else if (animation().kind == Reaction::None && !asleep && !visitingAction && (now / 4000) % 2) {
-    const PetStats& st = _pet.stats();
-    if (st.food < 250) bubble = Reaction::Eat;
-    else if (st.energy < 200) bubble = Reaction::FellAsleep;
-    else if (st.fun < 250) bubble = Reaction::Play;
+  if (f.bubble != Reaction::None) {
+    const int bubbleX = catX > 155 ? catX - 73 : catX + int(40 * f.cat.pose.scale);
+    drawBubble(bubbleX, max(8, f.headTop - 8), f.bubble);
   }
-  if (bubble != Reaction::None) {
-    const int bubbleX = catX > 155 ? catX - 73 : catX + int(40 * pose.scale);
-    drawBubble(bubbleX, max(8, headTop - 8), bubble);
-  }
-
-  if (laserVisible) {
+  if (_laserHeld) {
     if (_tool == Tool::Feather) {
       const int tip = _laserX + lroundf(sinf(now * 0.024f) * 4);
       _stage.drawLine(_laserX + 11, _laserY - 18, tip, _laserY, pal::ink);
@@ -2452,7 +2540,7 @@ void Ui::renderStage() {
     }
   }
   if (_brushHeld) {
-    _stage.drawWideLine(_brushX + 4, _brushY - 4, _brushX + 13, _brushY - 13, 4, rgb(121, 76, 51));
+    wideLine(_stage, _brushX + 4, _brushY - 4, _brushX + 13, _brushY - 13, 4, rgb(121, 76, 51));
     _stage.fillRoundRect(_brushX - 7, _brushY - 5, 13, 8, 3, rgb(202, 136, 83));
     for (int x = -5; x <= 3; x += 2) _stage.drawFastVLine(_brushX + x, _brushY + 2, 4, pal::ink);
   }
@@ -2468,10 +2556,9 @@ void Ui::renderStage() {
   }
   if (_idleClockAt) drawIdleClock(now);
   else drawRoomHud(now);
-  _stage.pushSprite(&_lcd, 0, STAGE_Y);
 }
 
-void Ui::drawRoomHud(uint32_t now) {
+void Ui::drawRoomHud(uint32_t now) const {
   _stage.setFont(&fonts::Font2);
   _stage.setTextDatum(textdatum_t::middle_center);
   _stage.setTextColor(pal::white);
@@ -2541,25 +2628,20 @@ void Ui::drawRoomHud(uint32_t now) {
   }
 }
 
-void Ui::drawCatName(uint8_t cat, int x, int y) {
-  const char* name = _pet.name(cat);
-  const bool selected = cat == _pet.selected();
-  _stage.setTextDatum(textdatum_t::middle_center);
+// Where each name tag goes; touch uses the same boxes. Once per frame, before drawing.
+void Ui::placeNameTag(uint8_t cat, int x, int y) {
   auto& tag = _nameTags[cat];
-  tag.width = _stage.textWidth(name) + NAME_TAG_PADDING;
+  tag.width = _stage.textWidth(_pet.name(cat)) + NAME_TAG_PADDING;
   tag.x = constrain(x, tag.width / 2 + 2, W - tag.width / 2 - 2) - tag.width / 2;
   tag.y = y - NAME_TAG_H / 2;
-  _stage.fillRoundRect(tag.x, tag.y, tag.width, NAME_TAG_H, 3, pal::white);
-  _stage.setTextColor(selected ? pal::ink : rgb(109, 103, 120));
-  _stage.drawString(name, tag.x + tag.width / 2, y);
 }
 
-void Ui::drawRoomNames(int activeX) {
+void Ui::layoutRoomNames(int activeX) {
   const uint8_t selected = _pet.selected();
   const int y = ROOM_FLOOR_Y + 17;
   _stage.setFont(&fonts::Font0);
   if (!_visiting) {
-    drawCatName(selected, activeX, y);
+    placeNameTag(selected, activeX, y);
     return;
   }
   const int guestX = lroundf(_otherX);
@@ -2575,8 +2657,22 @@ void Ui::drawRoomNames(int activeX) {
     left = constrain((left + right - separation) / 2, halfLeft + 2, W - halfRight - separation - 2);
     right = left + separation;
   }
-  drawCatName(leftCat, left, y);
-  drawCatName(rightCat, right, y);
+  placeNameTag(leftCat, left, y);
+  placeNameTag(rightCat, right, y);
+}
+
+void Ui::drawCatName(uint8_t cat) const {
+  const auto& tag = _nameTags[cat];
+  _stage.setTextDatum(textdatum_t::middle_center);
+  _stage.fillRoundRect(tag.x, tag.y, tag.width, NAME_TAG_H, 3, pal::white);
+  _stage.setTextColor(cat == _pet.selected() ? pal::ink : rgb(109, 103, 120));
+  _stage.drawString(_pet.name(cat), tag.x + tag.width / 2, tag.y + NAME_TAG_H / 2);
+}
+
+void Ui::drawRoomNames() const {
+  _stage.setFont(&fonts::Font0);
+  drawCatName(_pet.selected());
+  if (_visiting) drawCatName(_otherCat);
 }
 
 void Ui::updateWish(uint32_t now) {
@@ -2713,7 +2809,7 @@ void Ui::updateBall(uint32_t now, uint32_t elapsed) {
   }
 }
 
-void Ui::drawRoomBall(uint32_t now, int catX, int catFloor, const CatPose& pose) {
+void Ui::drawRoomBall(uint32_t now, int catX, int catFloor, const CatPose& pose) const {
   const RoomBall& ball = _balls[_roomCat];
   if (!ball.placed) return;
   int y = ROOM_FLOOR_Y - 6;
@@ -2731,7 +2827,7 @@ void Ui::drawRoomBall(uint32_t now, int catX, int catFloor, const CatPose& pose)
     }
     const int pawX = catX + hand * int(5 + effort * 8);
     y -= int(fabsf(sinf(phase * 2)) * 4);
-    _stage.drawWideLine(catX + hand * int(7 * paw.scale), catFloor - 11,
+    wideLine(_stage, catX + hand * int(7 * paw.scale), catFloor - 11,
                         pawX, catFloor - 6 - int(effort * 2), 4, paw.fur);
     _stage.fillEllipse(pawX, catFloor - 6 - int(effort * 2), 4, 3, paw.fur);
   } else {
@@ -2741,7 +2837,7 @@ void Ui::drawRoomBall(uint32_t now, int catX, int catFloor, const CatPose& pose)
   drawBall(_stage, lroundf(ball.x), y, 6, rgb(205, 88, 120));
 }
 
-void Ui::drawBubble(int x, int y, Reaction what) {
+void Ui::drawBubble(int x, int y, Reaction what) const {
   auto& g = _stage;
   g.fillRoundRect(x, y, 40, 30, 10, pal::white);
   g.fillTriangle(x + 6, y + 24, x + 16, y + 28, x - 2, y + 38, pal::white);
@@ -2752,7 +2848,7 @@ void Ui::drawBubble(int x, int y, Reaction what) {
     case Reaction::FellAsleep: drawMoon(g, cx, cy, 9, pal::blue, pal::white); break;
     case Reaction::NotHungry:
       drawFish(g, cx, cy, 12, rgb(240, 140, 60));
-      g.drawWideLine(cx - 10, cy - 9, cx + 10, cy + 9, 1.5f, pal::red);
+      wideLine(g, cx - 10, cy - 9, cx + 10, cy + 9, 1.5f, pal::red);
       break;
     case Reaction::TooTired:
       drawBolt(g, cx, cy, 10, rgb(190, 190, 190));
@@ -2950,46 +3046,6 @@ void Ui::drawFishCatch(uint32_t now) {
   const float dx = playing ? constrain(_fishTarget - _huntCatX, -maxStep, maxStep) : 0;
   _huntCatX += dx;
 
-  // Keep the center of the lake quiet so falling fish and boots stay visible.
-  _stage.fillScreen(rgb(227, 241, 231));
-  _stage.fillEllipse(42, 52, 111, 23, rgb(149, 190, 172));
-  _stage.fillEllipse(196, 55, 118, 25, rgb(157, 197, 186));
-  _stage.fillEllipse(72, 58, 83, 18, rgb(111, 160, 144));
-  _stage.fillEllipse(200, 59, 68, 16, rgb(101, 150, 137));
-  for (int x = 8; x < W; x += 17) {
-    const int height = 8 + (x * 7) % 13;
-    _stage.fillTriangle(x - 5, 62, x + 5, 62, x, 62 - height, rgb(78, 133, 113));
-  }
-  const uint16_t nearWater = rgb(93, 164, 183), farWater = rgb(166, 211, 213);
-  for (int y = 62; y < 160; y += 7) {
-    _stage.fillRect(0, y, W, min(7, 160 - y), blend(farWater, nearWater, (y - 62) / 98.0f));
-  }
-  for (int i = 0; i < 15; ++i) {
-    const int x = 8 + (i * 53) % 207, y = 68 + (i * 23) % 85;
-    _stage.drawFastHLine(x, y, 8 + i % 4 * 4, rgb(165, 211, 215));
-  }
-  for (int x : {10, 231}) {
-    _stage.fillEllipse(x, 155, 13, 5, rgb(77, 132, 110));
-    for (int i = -2; i <= 2; ++i) {
-      const int top = 128 + abs(i) * 5;
-      _stage.drawLine(x + i * 2, 158, x + i * 4, top, rgb(66, 122, 86));
-      if (i % 2 == 0) _stage.fillRoundRect(x + i * 4 - 1, top - 3, 3, 7, 1, rgb(143, 105, 69));
-    }
-  }
-  _stage.fillRoundRect(13, 151, W - 26, 6, 2, rgb(169, 204, 197));
-  constexpr uint16_t seams = rgb(132, 91, 66);
-  constexpr uint16_t boards[] = {rgb(205, 164, 118), rgb(217, 178, 132), rgb(197, 151, 107)};
-  for (int row = 0; row < 3; ++row) {
-    const int y = 156 + row * 15;
-    _stage.fillRect(0, y, W, 15, boards[row]);
-    _stage.drawFastHLine(0, y, W, seams);
-    for (int x = 37 + row * 21; x < W; x += 74) {
-      _stage.drawFastVLine(x, y, 15, seams);
-      _stage.drawPixel(x + 3, y + 4, seams);
-    }
-  }
-  _stage.fillRoundRect(15, 145, 7, 21, 2, seams);
-  _stage.fillRoundRect(W - 22, 145, 7, 21, 2, seams);
   if (playing && int32_t(now - _nextDrop) >= 0) {
     for (auto& item : _falling) {
       if (item.born) continue;
@@ -3012,36 +3068,84 @@ void Ui::drawFishCatch(uint32_t now) {
       item.born = 0;
     } else if (y > FLOOR_Y + 7) {
       item.born = 0;
-    } else if (item.boot) {
-      _stage.fillRoundRect(item.x - 5, y - 9, 10, 16, 2, rgb(99, 69, 60));
-      _stage.fillRoundRect(item.x - 12, y + 1, 17, 7, 3, rgb(99, 69, 60));
-      _stage.drawFastHLine(item.x - 4, y - 6, 8, pal::white);
-    } else {
-      drawFish(_stage, item.x, y, 10, rgb(44, 129, 174));
     }
   }
 
-  CatPose pose;
-  pose.scale = catScale(_pet.stage());
-  colorCat(pose, _pet.coat(_pet.selected()), _pet.features(_pet.selected()));
-  pose.outfit = static_cast<uint8_t>(_pet.outfit(_pet.selected()));
-  pose.mouth = stunned ? CatPose::Mouth::Frown : CatPose::Mouth::Smile;
-  drawCatPose(_stage, lroundf(_huntCatX), FLOOR_Y, pose, 0, 0,
-              min(1.0f, fabsf(dx) * 0.28f), dx < 0 ? -1 : 1, _huntCatX * 0.29f);
-  _stage.setFont(&fonts::Font2);
-  _stage.setTextColor(pal::ink);
-  _stage.setTextDatum(textdatum_t::middle_center);
-  char status[38];
-  if (playing) {
-    snprintf(status, sizeof(status), "%u fish   %lu s", unsigned(_fishScore), (unsigned long)((FISH_CATCH_MS - age + 999) / 1000));
-    _stage.drawString(stunned ? "Slowed!" : "Drag to move", W / 2, 11);
-  } else {
-    snprintf(status, sizeof(status), "%u fish   +%u coins", unsigned(_fishScore), unsigned(Pet::gameCoins(_fishScore, false)));
-    _stage.fillRoundRect(44, 5, W - 88, 35, 7, pal::paper);
-    _stage.drawString("Round finished", W / 2, 11);
-  }
-  _stage.drawString(status, W / 2, 27);
-  _stage.pushSprite(&_lcd, 0, STAGE_Y);
+  present(STAGE_Y, STAGE_H, [&] {
+    // Keep the center of the lake quiet so falling fish and boots stay visible.
+    _stage.fillScreen(rgb(227, 241, 231));
+    _stage.fillEllipse(42, 52, 111, 23, rgb(149, 190, 172));
+    _stage.fillEllipse(196, 55, 118, 25, rgb(157, 197, 186));
+    _stage.fillEllipse(72, 58, 83, 18, rgb(111, 160, 144));
+    _stage.fillEllipse(200, 59, 68, 16, rgb(101, 150, 137));
+    for (int x = 8; x < W; x += 17) {
+      const int height = 8 + (x * 7) % 13;
+      _stage.fillTriangle(x - 5, 62, x + 5, 62, x, 62 - height, rgb(78, 133, 113));
+    }
+    const uint16_t nearWater = rgb(93, 164, 183), farWater = rgb(166, 211, 213);
+    for (int y = 62; y < 160; y += 7) {
+      _stage.fillRect(0, y, W, min(7, 160 - y), blend(farWater, nearWater, (y - 62) / 98.0f));
+    }
+    for (int i = 0; i < 15; ++i) {
+      const int x = 8 + (i * 53) % 207, y = 68 + (i * 23) % 85;
+      _stage.drawFastHLine(x, y, 8 + i % 4 * 4, rgb(165, 211, 215));
+    }
+    for (int x : {10, 231}) {
+      _stage.fillEllipse(x, 155, 13, 5, rgb(77, 132, 110));
+      for (int i = -2; i <= 2; ++i) {
+        const int top = 128 + abs(i) * 5;
+        _stage.drawLine(x + i * 2, 158, x + i * 4, top, rgb(66, 122, 86));
+        if (i % 2 == 0) _stage.fillRoundRect(x + i * 4 - 1, top - 3, 3, 7, 1, rgb(143, 105, 69));
+      }
+    }
+    _stage.fillRoundRect(13, 151, W - 26, 6, 2, rgb(169, 204, 197));
+    constexpr uint16_t seams = rgb(132, 91, 66);
+    constexpr uint16_t boards[] = {rgb(205, 164, 118), rgb(217, 178, 132), rgb(197, 151, 107)};
+    for (int row = 0; row < 3; ++row) {
+      const int y = 156 + row * 15;
+      _stage.fillRect(0, y, W, 15, boards[row]);
+      _stage.drawFastHLine(0, y, W, seams);
+      for (int x = 37 + row * 21; x < W; x += 74) {
+        _stage.drawFastVLine(x, y, 15, seams);
+        _stage.drawPixel(x + 3, y + 4, seams);
+      }
+    }
+    _stage.fillRoundRect(15, 145, 7, 21, 2, seams);
+    _stage.fillRoundRect(W - 22, 145, 7, 21, 2, seams);
+    for (const auto& item : _falling) {
+      if (!playing || !item.born) continue;
+      const float speed = 0.085f + 0.040f * (item.born - _huntStart) / FISH_CATCH_MS;
+      const int y = 34 + lroundf((now - item.born) * speed);
+      if (item.boot) {
+        _stage.fillRoundRect(item.x - 5, y - 9, 10, 16, 2, rgb(99, 69, 60));
+        _stage.fillRoundRect(item.x - 12, y + 1, 17, 7, 3, rgb(99, 69, 60));
+        _stage.drawFastHLine(item.x - 4, y - 6, 8, pal::white);
+      } else {
+        drawFish(_stage, item.x, y, 10, rgb(44, 129, 174));
+      }
+    }
+
+    CatPose pose;
+    pose.scale = catScale(_pet.stage());
+    colorCat(pose, _pet.coat(_pet.selected()), _pet.features(_pet.selected()));
+    pose.outfit = static_cast<uint8_t>(_pet.outfit(_pet.selected()));
+    pose.mouth = stunned ? CatPose::Mouth::Frown : CatPose::Mouth::Smile;
+    drawCatPose(_stage, lroundf(_huntCatX), FLOOR_Y, pose, 0, 0,
+                min(1.0f, fabsf(dx) * 0.28f), dx < 0 ? -1 : 1, _huntCatX * 0.29f);
+    _stage.setFont(&fonts::Font2);
+    _stage.setTextColor(pal::ink);
+    _stage.setTextDatum(textdatum_t::middle_center);
+    char status[38];
+    if (playing) {
+      snprintf(status, sizeof(status), "%u fish   %lu s", unsigned(_fishScore), (unsigned long)((FISH_CATCH_MS - age + 999) / 1000));
+      _stage.drawString(stunned ? "Slowed!" : "Drag to move", W / 2, 11);
+    } else {
+      snprintf(status, sizeof(status), "%u fish   +%u coins", unsigned(_fishScore), unsigned(Pet::gameCoins(_fishScore, false)));
+      _stage.fillRoundRect(44, 5, W - 88, 35, 7, pal::paper);
+      _stage.drawString("Round finished", W / 2, 11);
+    }
+    _stage.drawString(status, W / 2, 27);
+  });
 }
 
 Ui::DuoDifficulty Ui::duoDifficulty() const {
@@ -3058,7 +3162,7 @@ bool Ui::pressDuoDifficulty(int x, int y) {
   return true;
 }
 
-void Ui::drawDuoDifficulty() {
+void Ui::drawDuoDifficulty() const {
   const char* labels[] = {"Easy", "Normal", "Hard"};
   _stage.setFont(&fonts::Font2);
   _stage.setTextDatum(textdatum_t::middle_center);
@@ -3197,80 +3301,81 @@ void Ui::drawYarnRally(uint32_t now) {
       target[ball.right] |= rallyProgress(ball, now) >= rallyHitWindow();
     }
   }
-  constexpr uint16_t wall = rgb(215, 226, 216), floor = rgb(215, 179, 139);
-  constexpr uint16_t stripe = rgb(161, 112, 106), carpet = rgb(106, 141, 149);
-  _stage.fillScreen(wall);
-  _stage.fillRect(0, 112, W, STAGE_H - 112, floor);
-  _stage.fillRect(0, 106, W, 6, rgb(172, 152, 136));
-  for (int y = 116; y < STAGE_H; y += 15) {
-    _stage.drawFastHLine(0, y, W, rgb(182, 143, 113));
-    for (int x = 19 + (y * 7) % 49; x < W; x += 58) _stage.drawFastVLine(x, y, 15, rgb(182, 143, 113));
-  }
-  _stage.fillRoundRect(19, 133, W - 38, 45, 14, shade(carpet));
-  _stage.fillRoundRect(19, 130, W - 38, 43, 14, carpet);
-  _stage.drawRoundRect(24, 135, W - 48, 33, 10, rgb(185, 204, 195));
-  for (int i = 0; i < 2; ++i) {
-    const bool right = i == 1;
-    const bool swat = _rally.hitAt[i] && now - _rally.hitAt[i] < 260;
-    const int x = right ? W - 51 : 51, y = 153;
-    const uint8_t cat = right ? _rally.other : _pet.selected();
-    const uint16_t mat = right ? stripe : rgb(78, 121, 154);
-    _stage.fillEllipse(x, y + 6, 31, 9, target[i] ? pal::yellow : mat);
-    _stage.drawEllipse(x, y + 6, 27, 6, pal::paper);
-    CatPose pose;
-    pose.scale = 0.46f;
-    pose.outfit = static_cast<uint8_t>(_pet.outfit(cat));
-    colorCat(pose, _pet.coat(cat), _pet.features(cat));
-    const float hop = swat ? sinf((now - _rally.hitAt[i]) * PI / 260) : 0;
-    drawCatPose(_stage, x, y - lroundf(hop * 12), pose, 0, 0, hop * 0.5f, right ? -1 : 1, 0, hop);
-    _stage.setFont(&fonts::Font2);
-    _stage.setTextDatum(textdatum_t::middle_center);
-    _stage.setTextColor(pal::ink);
-    _stage.drawString(_pet.name(cat), x, 184);
-    if (target[i]) {
-      _stage.fillRoundRect(x - 25, 61, 50, 21, 5, pal::yellow);
-      _stage.drawString("Tap!", x, 71);
+  present(STAGE_Y, STAGE_H, [&] {
+    constexpr uint16_t wall = rgb(215, 226, 216), floor = rgb(215, 179, 139);
+    constexpr uint16_t stripe = rgb(161, 112, 106), carpet = rgb(106, 141, 149);
+    _stage.fillScreen(wall);
+    _stage.fillRect(0, 112, W, STAGE_H - 112, floor);
+    _stage.fillRect(0, 106, W, 6, rgb(172, 152, 136));
+    for (int y = 116; y < STAGE_H; y += 15) {
+      _stage.drawFastHLine(0, y, W, rgb(182, 143, 113));
+      for (int x = 19 + (y * 7) % 49; x < W; x += 58) _stage.drawFastVLine(x, y, 15, rgb(182, 143, 113));
     }
-  }
-  if (playing) {
-    for (int i = 0; i < rallyBallCount(); ++i) {
-      const auto& ball = _rally.balls[i];
-      if (int32_t(now - ball.flightAt) < 0) continue;
-      int x, y;
-      rallyBallPosition(i, rallyProgress(ball, now), x, y);
-      _stage.fillEllipse(x, 148, 7, 2, rgb(81, 120, 132));
-      drawBall(_stage, x, y, 8, i ? rgb(88, 147, 207) : rgb(211, 94, 123));
+    _stage.fillRoundRect(19, 133, W - 38, 45, 14, shade(carpet));
+    _stage.fillRoundRect(19, 130, W - 38, 43, 14, carpet);
+    _stage.drawRoundRect(24, 135, W - 48, 33, 10, rgb(185, 204, 195));
+    for (int i = 0; i < 2; ++i) {
+      const bool right = i == 1;
+      const bool swat = _rally.hitAt[i] && now - _rally.hitAt[i] < 260;
+      const int x = right ? W - 51 : 51, y = 153;
+      const uint8_t cat = right ? _rally.other : _pet.selected();
+      const uint16_t mat = right ? stripe : rgb(78, 121, 154);
+      _stage.fillEllipse(x, y + 6, 31, 9, target[i] ? pal::yellow : mat);
+      _stage.drawEllipse(x, y + 6, 27, 6, pal::paper);
+      CatPose pose;
+      pose.scale = 0.46f;
+      pose.outfit = static_cast<uint8_t>(_pet.outfit(cat));
+      colorCat(pose, _pet.coat(cat), _pet.features(cat));
+      const float hop = swat ? sinf((now - _rally.hitAt[i]) * PI / 260) : 0;
+      drawCatPose(_stage, x, y - lroundf(hop * 12), pose, 0, 0, hop * 0.5f, right ? -1 : 1, 0, hop);
+      _stage.setFont(&fonts::Font2);
+      _stage.setTextDatum(textdatum_t::middle_center);
+      _stage.setTextColor(pal::ink);
+      _stage.drawString(_pet.name(cat), x, 184);
+      if (target[i]) {
+        _stage.fillRoundRect(x - 25, 61, 50, 21, 5, pal::yellow);
+        _stage.drawString("Tap!", x, 71);
+      }
     }
-  } else if (_rally.phase == DuoPhase::Ready || _rally.phase == DuoPhase::Won) {
-    drawBall(_stage, W / 2, 127, 8, rgb(211, 94, 123));
-  }
-  for (int i = 0; i < 2; ++i) {
-    if (!_rally.hitAt[i] || now - _rally.hitAt[i] >= 260) continue;
-    const int x = RALLY_CONTACT_X[i];
-    const int size = 3 + (now - _rally.hitAt[i]) / 55;
-    _stage.drawFastVLine(x, RALLY_PAWS_Y - 19 - size, size, pal::yellow);
-    _stage.drawLine(x + 4, RALLY_PAWS_Y - 18, x + 7 + size, RALLY_PAWS_Y - 20 - size, pal::yellow);
-  }
+    if (playing) {
+      for (int i = 0; i < rallyBallCount(); ++i) {
+        const auto& ball = _rally.balls[i];
+        if (int32_t(now - ball.flightAt) < 0) continue;
+        int x, y;
+        rallyBallPosition(i, rallyProgress(ball, now), x, y);
+        _stage.fillEllipse(x, 148, 7, 2, rgb(81, 120, 132));
+        drawBall(_stage, x, y, 8, i ? rgb(88, 147, 207) : rgb(211, 94, 123));
+      }
+    } else if (_rally.phase == DuoPhase::Ready || _rally.phase == DuoPhase::Won) {
+      drawBall(_stage, W / 2, 127, 8, rgb(211, 94, 123));
+    }
+    for (int i = 0; i < 2; ++i) {
+      if (!_rally.hitAt[i] || now - _rally.hitAt[i] >= 260) continue;
+      const int x = RALLY_CONTACT_X[i];
+      const int size = 3 + (now - _rally.hitAt[i]) / 55;
+      _stage.drawFastVLine(x, RALLY_PAWS_Y - 19 - size, size, pal::yellow);
+      _stage.drawLine(x + 4, RALLY_PAWS_Y - 18, x + 7 + size, RALLY_PAWS_Y - 20 - size, pal::yellow);
+    }
 
-  _stage.fillRoundRect(27, 3, W - 54, 38, 8, pal::paper);
-  _stage.setFont(&fonts::FreeSansBold9pt7b);
-  _stage.setTextColor(pal::ink);
-  _stage.setTextDatum(textdatum_t::middle_center);
-  const char* title = _rally.phase == DuoPhase::Won ? "Rally won! +4 coins" :
-                      _rally.phase == DuoPhase::Lost ? "Rally over" :
-                      waiting && _rally.misses ? "Missed. New serve" : "Yarn Rally";
-  _stage.drawString(title, W / 2, 14);
-  _stage.setFont(&fonts::Font0);
-  char guide[32];
-  if (_rally.phase == DuoPhase::Ready) {
-    _stage.drawString("Tap right cat to switch", W / 2, 31);
-    drawDuoDifficulty();
-  } else {
-    snprintf(guide, sizeof(guide), "Returns %u/%d   Misses %u/%d", unsigned(_rally.hits), RALLY_GOAL,
-             unsigned(_rally.misses), RALLY_MISS_LIMIT);
-    _stage.drawString(guide, W / 2, 31);
-  }
-  _stage.pushSprite(&_lcd, 0, STAGE_Y);
+    _stage.fillRoundRect(27, 3, W - 54, 38, 8, pal::paper);
+    _stage.setFont(&fonts::FreeSansBold9pt7b);
+    _stage.setTextColor(pal::ink);
+    _stage.setTextDatum(textdatum_t::middle_center);
+    const char* title = _rally.phase == DuoPhase::Won ? "Rally won! +4 coins" :
+                        _rally.phase == DuoPhase::Lost ? "Rally over" :
+                        waiting && _rally.misses ? "Missed. New serve" : "Yarn Rally";
+    _stage.drawString(title, W / 2, 14);
+    _stage.setFont(&fonts::Font0);
+    char guide[32];
+    if (_rally.phase == DuoPhase::Ready) {
+      _stage.drawString("Tap right cat to switch", W / 2, 31);
+      drawDuoDifficulty();
+    } else {
+      snprintf(guide, sizeof(guide), "Returns %u/%d   Misses %u/%d", unsigned(_rally.hits), RALLY_GOAL,
+               unsigned(_rally.misses), RALLY_MISS_LIMIT);
+      _stage.drawString(guide, W / 2, 31);
+    }
+  });
 }
 
 int Ui::treatFallMs() const {
@@ -3368,94 +3473,95 @@ void Ui::pressTreatTeam(int x, int y, uint32_t now) {
 
 void Ui::drawTreatTeam(uint32_t now) {
   updateTreatTeam(now);
-  const auto treat = [&](int x, int y, bool chicken, int size) {
-    if (chicken) {
-      _stage.drawWideLine(x - size / 2, y + 2, x - size, y + size / 2, 3, pal::paper);
-      _stage.fillCircle(x - size, y + size / 2 - 1, 2, pal::paper);
-      _stage.fillCircle(x - size + 1, y + size / 2 + 2, 2, pal::paper);
-      _stage.fillEllipse(x + 1, y - 1, size - 1, size / 2 + 1, rgb(177, 92, 48));
-      _stage.fillEllipse(x + 2, y - 2, size - 2, size / 2, rgb(232, 154, 74));
-    } else drawFish(_stage, x, y, size, rgb(50, 127, 176));
-  };
-  _stage.fillScreen(rgb(243, 225, 196));
-  _stage.fillRect(0, 124, W, STAGE_H - 124, rgb(191, 150, 129));
-  for (int lane = 0; lane < 2; ++lane) {
-    const int x = TREAT_LANES_X[lane];
-    // Keep falling treats clear against the two softly shaded chutes.
-    _stage.fillRoundRect(x - 39, 39, 78, 93, 14, rgb(226, 198, 165));
-    _stage.fillRoundRect(x - 33, 42, 66, 91, 12, rgb(249, 235, 209));
-    _stage.drawFastVLine(x - 27, 54, 67, rgb(230, 204, 173));
-    _stage.drawFastVLine(x + 26, 54, 67, rgb(230, 204, 173));
-    _stage.fillRoundRect(x - 41, TREAT_LINE_Y + 5, 82, 12, 4, rgb(150, 105, 92));
-    _stage.drawFastHLine(x - 34, TREAT_LINE_Y + 6, 68, rgb(215, 176, 137));
-    _stage.fillEllipse(x, 168, 34, 8, rgb(149, 118, 111));
-  }
-  for (int y = 145; y < STAGE_H; y += 17) {
-    _stage.drawFastHLine(0, y, W, rgb(170, 129, 115));
-    _stage.drawFastVLine(y % 2 ? 118 : 121, y, 17, rgb(170, 129, 115));
-  }
-
-  if (_treats.phase == DuoPhase::Playing) {
-    const int fall = treatFallMs();
+  present(STAGE_Y, STAGE_H, [&] {
+    const auto treat = [&](int x, int y, bool chicken, int size) {
+      if (chicken) {
+        wideLine(_stage, x - size / 2, y + 2, x - size, y + size / 2, 3, pal::paper);
+        _stage.fillCircle(x - size, y + size / 2 - 1, 2, pal::paper);
+        _stage.fillCircle(x - size + 1, y + size / 2 + 2, 2, pal::paper);
+        _stage.fillEllipse(x + 1, y - 1, size - 1, size / 2 + 1, rgb(177, 92, 48));
+        _stage.fillEllipse(x + 2, y - 2, size - 2, size / 2, rgb(232, 154, 74));
+      } else drawFish(_stage, x, y, size, rgb(50, 127, 176));
+    };
+    _stage.fillScreen(rgb(243, 225, 196));
+    _stage.fillRect(0, 124, W, STAGE_H - 124, rgb(191, 150, 129));
     for (int lane = 0; lane < 2; ++lane) {
-      const int32_t elapsed = now - _treats.dropAt[lane];
-      if (!(_treats.lanes & (1 << lane)) || elapsed < 0) continue;
-      const int y = 48 + lroundf((TREAT_LINE_Y - 48) * elapsed / float(fall));
-      treat(TREAT_LANES_X[lane], y, _treats.chicken & (1 << lane), 10);
+      const int x = TREAT_LANES_X[lane];
+      // Keep falling treats clear against the two softly shaded chutes.
+      _stage.fillRoundRect(x - 39, 39, 78, 93, 14, rgb(226, 198, 165));
+      _stage.fillRoundRect(x - 33, 42, 66, 91, 12, rgb(249, 235, 209));
+      _stage.drawFastVLine(x - 27, 54, 67, rgb(230, 204, 173));
+      _stage.drawFastVLine(x + 26, 54, 67, rgb(230, 204, 173));
+      _stage.fillRoundRect(x - 41, TREAT_LINE_Y + 5, 82, 12, 4, rgb(150, 105, 92));
+      _stage.drawFastHLine(x - 34, TREAT_LINE_Y + 6, 68, rgb(215, 176, 137));
+      _stage.fillEllipse(x, 168, 34, 8, rgb(149, 118, 111));
     }
-  }
-  const float move = _treats.swapping ? min(1.0f, (now - _treats.swapAt) / float(TREAT_SWAP_MS)) : 1.0f;
-  const float glide = ease(move);
-  for (int cat = 0; cat < 2; ++cat) {
-    const int lane = cat ^ _treats.swapped;
-    const int from = TREAT_LANES_X[!lane], to = TREAT_LANES_X[lane];
-    const int x = lroundf(from + (to - from) * glide);
-    const float hop = sinf(move * PI);
-    const int floor = 164 - lroundf(hop * (cat ? 6 : 17));
-    const uint8_t id = cat ? _treats.other : _pet.selected();
-    CatPose pose;
-    colorCat(pose, _pet.coat(id), _pet.features(id));
-    pose.scale = 0.43f;
-    pose.outfit = static_cast<uint8_t>(_pet.outfit(id));
-    drawCatPose(_stage, x, floor, pose, 0, 0, hop * 0.45f, lane ? -1 : 1, move * 2 * PI);
-    _stage.fillRoundRect(x - 13, floor + 2, 26, 16, 5, cat ? rgb(242, 209, 152) : rgb(192, 220, 232));
-    treat(x, floor + 10, cat != 0, 6);
-    _stage.setFont(&fonts::Font0);
-    _stage.setTextDatum(textdatum_t::middle_center);
-    _stage.setTextColor(pal::ink);
-    _stage.drawString(_pet.name(id), x, floor + 25);
-  }
-  _stage.setFont(&fonts::Font2);
-  _stage.setTextDatum(textdatum_t::middle_center);
-  for (int lane = 0; lane < 2; ++lane) {
-    if (!_treats.resolvedAt[lane] || now - _treats.resolvedAt[lane] >= 315) continue;
-    const bool caught = _treats.caughtLanes & (1 << lane);
-    const int x = TREAT_LANES_X[lane];
-    _stage.fillRoundRect(x - 24, 96, 48, 20, 5, caught ? rgb(183, 222, 155) : rgb(236, 172, 159));
-    _stage.setTextColor(pal::ink);
-    _stage.drawString(caught ? "Yum!" : "Miss", x, 106);
-  }
+    for (int y = 145; y < STAGE_H; y += 17) {
+      _stage.drawFastHLine(0, y, W, rgb(170, 129, 115));
+      _stage.drawFastVLine(y % 2 ? 118 : 121, y, 17, rgb(170, 129, 115));
+    }
 
-  _stage.fillRoundRect(28, 2, W - 56, 39, 8, pal::paper);
-  _stage.setFont(&fonts::FreeSansBold9pt7b);
-  _stage.setTextColor(pal::ink);
-  _stage.setTextDatum(textdatum_t::middle_center);
-  const char* title = _treats.phase == DuoPhase::Won ? "All fed! +4 coins" :
-                      _treats.phase == DuoPhase::Lost ? "Kitchen closed" : "Treat Team";
-  _stage.drawString(title, W / 2, 14);
-  _stage.setFont(&fonts::Font0);
-  char guide[36];
-  if (_treats.phase == DuoPhase::Ready) {
-    _stage.drawString("Tap right cat to switch", W / 2, 31);
-    drawDuoDifficulty();
-  } else if (_treats.phase == DuoPhase::Playing && !_treats.wave && !_treats.caught && !_treats.missed) {
-    _stage.drawString("Tap to swap lanes", W / 2, 31);
-  } else {
-    snprintf(guide, sizeof(guide), "Caught %u/%d   Misses %u/%d", unsigned(_treats.caught), TREAT_GOAL,
-             unsigned(_treats.missed), TREAT_MISS_LIMIT);
-    _stage.drawString(guide, W / 2, 31);
-  }
-  _stage.pushSprite(&_lcd, 0, STAGE_Y);
+    if (_treats.phase == DuoPhase::Playing) {
+      const int fall = treatFallMs();
+      for (int lane = 0; lane < 2; ++lane) {
+        const int32_t elapsed = now - _treats.dropAt[lane];
+        if (!(_treats.lanes & (1 << lane)) || elapsed < 0) continue;
+        const int y = 48 + lroundf((TREAT_LINE_Y - 48) * elapsed / float(fall));
+        treat(TREAT_LANES_X[lane], y, _treats.chicken & (1 << lane), 10);
+      }
+    }
+    const float move = _treats.swapping ? min(1.0f, (now - _treats.swapAt) / float(TREAT_SWAP_MS)) : 1.0f;
+    const float glide = ease(move);
+    for (int cat = 0; cat < 2; ++cat) {
+      const int lane = cat ^ _treats.swapped;
+      const int from = TREAT_LANES_X[!lane], to = TREAT_LANES_X[lane];
+      const int x = lroundf(from + (to - from) * glide);
+      const float hop = sinf(move * PI);
+      const int floor = 164 - lroundf(hop * (cat ? 6 : 17));
+      const uint8_t id = cat ? _treats.other : _pet.selected();
+      CatPose pose;
+      colorCat(pose, _pet.coat(id), _pet.features(id));
+      pose.scale = 0.43f;
+      pose.outfit = static_cast<uint8_t>(_pet.outfit(id));
+      drawCatPose(_stage, x, floor, pose, 0, 0, hop * 0.45f, lane ? -1 : 1, move * 2 * PI);
+      _stage.fillRoundRect(x - 13, floor + 2, 26, 16, 5, cat ? rgb(242, 209, 152) : rgb(192, 220, 232));
+      treat(x, floor + 10, cat != 0, 6);
+      _stage.setFont(&fonts::Font0);
+      _stage.setTextDatum(textdatum_t::middle_center);
+      _stage.setTextColor(pal::ink);
+      _stage.drawString(_pet.name(id), x, floor + 25);
+    }
+    _stage.setFont(&fonts::Font2);
+    _stage.setTextDatum(textdatum_t::middle_center);
+    for (int lane = 0; lane < 2; ++lane) {
+      if (!_treats.resolvedAt[lane] || now - _treats.resolvedAt[lane] >= 315) continue;
+      const bool caught = _treats.caughtLanes & (1 << lane);
+      const int x = TREAT_LANES_X[lane];
+      _stage.fillRoundRect(x - 24, 96, 48, 20, 5, caught ? rgb(183, 222, 155) : rgb(236, 172, 159));
+      _stage.setTextColor(pal::ink);
+      _stage.drawString(caught ? "Yum!" : "Miss", x, 106);
+    }
+
+    _stage.fillRoundRect(28, 2, W - 56, 39, 8, pal::paper);
+    _stage.setFont(&fonts::FreeSansBold9pt7b);
+    _stage.setTextColor(pal::ink);
+    _stage.setTextDatum(textdatum_t::middle_center);
+    const char* title = _treats.phase == DuoPhase::Won ? "All fed! +4 coins" :
+                        _treats.phase == DuoPhase::Lost ? "Kitchen closed" : "Treat Team";
+    _stage.drawString(title, W / 2, 14);
+    _stage.setFont(&fonts::Font0);
+    char guide[36];
+    if (_treats.phase == DuoPhase::Ready) {
+      _stage.drawString("Tap right cat to switch", W / 2, 31);
+      drawDuoDifficulty();
+    } else if (_treats.phase == DuoPhase::Playing && !_treats.wave && !_treats.caught && !_treats.missed) {
+      _stage.drawString("Tap to swap lanes", W / 2, 31);
+    } else {
+      snprintf(guide, sizeof(guide), "Caught %u/%d   Misses %u/%d", unsigned(_treats.caught), TREAT_GOAL,
+               unsigned(_treats.missed), TREAT_MISS_LIMIT);
+      _stage.drawString(guide, W / 2, 31);
+    }
+  });
 }
 
 Ui::BoardGeometry Ui::boardGeometry() const {
@@ -3622,213 +3728,214 @@ void Ui::drawBoardGame(uint32_t now) {
     redrawAll();
     return;
   }
-  const bool maze = _mode == Mode::Maze;
-  const uint16_t floor = puzzle ? rgb(227, 194, 158) : rgb(223, 211, 161);
-  const uint16_t fog = rgb(19, 26, 43), memory = rgb(43, 56, 76);
-  const uint16_t backdrop = puzzle ? rgb(206, 185, 158) : rgb(71, 88, 114);
-  const uint16_t border = puzzle ? rgb(116, 84, 97) : rgb(35, 47, 68);
-  for (int y = 0; y < STAGE_H; y += 8) {
-    _stage.fillRect(0, y, W, 8, blend(blend(backdrop, pal::paper, 0.45f), backdrop, y / float(STAGE_H)));
-  }
-  if (puzzle) {
-    for (int y = 14; y < STAGE_H; y += 18) {
-      _stage.drawFastHLine(0, y, W, rgb(216, 176, 142));
-      for (int x = 11 + y % 19; x < W; x += 43) _stage.drawFastVLine(x, y, 18, rgb(225, 187, 153));
+  present(STAGE_Y, STAGE_H, [&] {
+    const bool maze = _mode == Mode::Maze;
+    const uint16_t floor = puzzle ? rgb(227, 194, 158) : rgb(223, 211, 161);
+    const uint16_t fog = rgb(19, 26, 43), memory = rgb(43, 56, 76);
+    const uint16_t backdrop = puzzle ? rgb(206, 185, 158) : rgb(71, 88, 114);
+    const uint16_t border = puzzle ? rgb(116, 84, 97) : rgb(35, 47, 68);
+    for (int y = 0; y < STAGE_H; y += 8) {
+      _stage.fillRect(0, y, W, 8, blend(blend(backdrop, pal::paper, 0.45f), backdrop, y / float(STAGE_H)));
     }
-  }
-  const int boardWidth = grid.width * grid.tile, boardHeight = grid.height * grid.tile;
-  _stage.fillRoundRect(grid.left - 6, BOARD_Y - 2, boardWidth + 12, boardHeight + 7, 6, shade(border));
-  _stage.fillRoundRect(grid.left - 5, BOARD_Y - 4, boardWidth + 10, boardHeight + 8, 5, border);
-  _stage.drawRoundRect(grid.left - 3, BOARD_Y - 2, boardWidth + 6, boardHeight + 4, 4, backdrop);
-  {
-    // The blocked perimeter remains part of the board, but draws as one continuous frame.
-    const uint16_t rim = maze ? rgb(48, 62, 85) : rgb(148, 106, 95);
-    const uint16_t trim = maze ? rgb(86, 103, 123) : rgb(202, 157, 119);
-    _stage.fillRoundRect(grid.left, BOARD_Y, boardWidth, boardHeight, 5, rim);
-    const int inset = grid.tile - 2;
-    const int innerWidth = boardWidth - 2 * inset, innerHeight = boardHeight - 2 * inset;
-    _stage.drawRect(grid.left + inset, BOARD_Y + inset, innerWidth, innerHeight, shade(rim));
-    _stage.drawFastHLine(grid.left + inset, BOARD_Y + inset, innerWidth, trim);
-    _stage.drawFastVLine(grid.left + inset, BOARD_Y + inset, innerHeight, trim);
-  }
-  _stage.fillRoundRect(19, 2, W - 38, 29, 8, maze ? rgb(37, 48, 68) : pal::paper);
-  const auto drawToy = [&](int x, int y, bool parked, float turn) {
-    const uint16_t yarn = parked ? rgb(230, 163, 76) : rgb(206, 92, 116);
-    _stage.fillEllipse(x + 1, y + 6, 8, 3, rgb(116, 87, 110));
-    _stage.fillCircle(x, y - 1, 7, shade(yarn));
-    _stage.fillCircle(x - 1, y - 2, 6, yarn);
-    for (int band : {-3, 0, 3}) {
-      const int bend = lroundf(sinf(turn) * 3);
-      _stage.drawLine(x - 4, y + band + bend, x + 3, y + band - bend - 2, blend(yarn, pal::paper, 0.5f));
+    if (puzzle) {
+      for (int y = 14; y < STAGE_H; y += 18) {
+        _stage.drawFastHLine(0, y, W, rgb(216, 176, 142));
+        for (int x = 11 + y % 19; x < W; x += 43) _stage.drawFastVLine(x, y, 18, rgb(225, 187, 153));
+      }
     }
-    _stage.drawLine(x + 5, y + 2, x + 8, y + 4, yarn);
-    _stage.drawPixel(x + 9, y + 3, yarn);
-  };
-  const float step = min(1.0f, (now - _boardMoveAt) / float(BOARD_STEP_MS));
-  const float glide = ease(step);
-  const float runProgress = min(1.0f, (now - _boardMoveAt) / float(boardStepMs()));
-  const int fromX = _boardFrom % grid.width, toX = _boardCat % grid.width;
-  const int fromY = _boardFrom / grid.width, toY = _boardCat / grid.width;
-  int onMats = 0;
-  bool stranded = false;
-  const auto wallAt = [&](int x, int y) {
-    return x >= 0 && y >= 0 && x < grid.width && y < grid.height && _board[y][x] == '#';
-  };
-  for (int y = 0; y < grid.height; ++y) {
-    for (int x = 0; x < grid.width; ++x) {
-      if (x == 0 || y == 0 || x == grid.width - 1 || y == grid.height - 1) continue;
-      const int left = grid.left + x * grid.tile, top = BOARD_Y + y * grid.tile;
-      const int cx = left + grid.tile / 2, cy = top + grid.tile / 2;
-      const char tile = _board[y][x];
-      if (maze) {
-        const uint8_t before = mazeLight(x, y, _boardFrom);
-        const uint8_t after = mazeLight(x, y, _boardCat);
-        if (before || after) _mazeSeen[y][x] = true;
-        if (!_mazeSeen[y][x]) {
-          _stage.fillRect(left, top, grid.tile, grid.tile, fog);
+    const int boardWidth = grid.width * grid.tile, boardHeight = grid.height * grid.tile;
+    _stage.fillRoundRect(grid.left - 6, BOARD_Y - 2, boardWidth + 12, boardHeight + 7, 6, shade(border));
+    _stage.fillRoundRect(grid.left - 5, BOARD_Y - 4, boardWidth + 10, boardHeight + 8, 5, border);
+    _stage.drawRoundRect(grid.left - 3, BOARD_Y - 2, boardWidth + 6, boardHeight + 4, 4, backdrop);
+    {
+      // The blocked perimeter remains part of the board, but draws as one continuous frame.
+      const uint16_t rim = maze ? rgb(48, 62, 85) : rgb(148, 106, 95);
+      const uint16_t trim = maze ? rgb(86, 103, 123) : rgb(202, 157, 119);
+      _stage.fillRoundRect(grid.left, BOARD_Y, boardWidth, boardHeight, 5, rim);
+      const int inset = grid.tile - 2;
+      const int innerWidth = boardWidth - 2 * inset, innerHeight = boardHeight - 2 * inset;
+      _stage.drawRect(grid.left + inset, BOARD_Y + inset, innerWidth, innerHeight, shade(rim));
+      _stage.drawFastHLine(grid.left + inset, BOARD_Y + inset, innerWidth, trim);
+      _stage.drawFastVLine(grid.left + inset, BOARD_Y + inset, innerHeight, trim);
+    }
+    _stage.fillRoundRect(19, 2, W - 38, 29, 8, maze ? rgb(37, 48, 68) : pal::paper);
+    const auto drawToy = [&](int x, int y, bool parked, float turn) {
+      const uint16_t yarn = parked ? rgb(230, 163, 76) : rgb(206, 92, 116);
+      _stage.fillEllipse(x + 1, y + 6, 8, 3, rgb(116, 87, 110));
+      _stage.fillCircle(x, y - 1, 7, shade(yarn));
+      _stage.fillCircle(x - 1, y - 2, 6, yarn);
+      for (int band : {-3, 0, 3}) {
+        const int bend = lroundf(sinf(turn) * 3);
+        _stage.drawLine(x - 4, y + band + bend, x + 3, y + band - bend - 2, blend(yarn, pal::paper, 0.5f));
+      }
+      _stage.drawLine(x + 5, y + 2, x + 8, y + 4, yarn);
+      _stage.drawPixel(x + 9, y + 3, yarn);
+    };
+    const float step = min(1.0f, (now - _boardMoveAt) / float(BOARD_STEP_MS));
+    const float glide = ease(step);
+    const float runProgress = min(1.0f, (now - _boardMoveAt) / float(boardStepMs()));
+    const int fromX = _boardFrom % grid.width, toX = _boardCat % grid.width;
+    const int fromY = _boardFrom / grid.width, toY = _boardCat / grid.width;
+    int onMats = 0;
+    bool stranded = false;
+    const auto wallAt = [&](int x, int y) {
+      return x >= 0 && y >= 0 && x < grid.width && y < grid.height && _board[y][x] == '#';
+    };
+    for (int y = 0; y < grid.height; ++y) {
+      for (int x = 0; x < grid.width; ++x) {
+        if (x == 0 || y == 0 || x == grid.width - 1 || y == grid.height - 1) continue;
+        const int left = grid.left + x * grid.tile, top = BOARD_Y + y * grid.tile;
+        const int cx = left + grid.tile / 2, cy = top + grid.tile / 2;
+        const char tile = _board[y][x];
+        if (maze) {
+          const uint8_t before = mazeLight(x, y, _boardFrom);
+          const uint8_t after = mazeLight(x, y, _boardCat);
+          if (before || after) _mazeSeen[y][x] = true;
+          if (!_mazeSeen[y][x]) {
+            _stage.fillRect(left, top, grid.tile, grid.tile, fog);
+            continue;
+          }
+          const float light = (before + (after - before) * glide) / 3.0f;
+          const uint16_t path = blend(rgb(63, 72, 92), rgb(172, 169, 150), light);
+          _stage.fillRect(left, top, grid.tile, grid.tile, path);
+          if (tile == '#') {
+            const bool west = x > 1 && wallAt(x - 1, y), east = x < grid.width - 2 && wallAt(x + 1, y);
+            const bool north = y > 1 && wallAt(x, y - 1), south = y < grid.height - 2 && wallAt(x, y + 1);
+            const int wallX = left + (west ? 0 : 2), wallY = top + (north ? 0 : 2);
+            const int width = grid.tile - (wallX - left) - (east ? 0 : 2);
+            const int height = grid.tile - (wallY - top) - (south ? 0 : 2);
+            const uint16_t stone = blend(rgb(48, 60, 79), rgb(116, 134, 143), light);
+            const uint16_t edgeLight = blend(stone, rgb(187, 192, 185), 0.18f + light * 0.30f);
+            const uint16_t edgeShade = blend(fog, stone, 0.53f);
+            _stage.fillRect(wallX, wallY, width, height, stone);
+            if (!north) _stage.drawFastHLine(wallX, wallY, width, edgeLight);
+            if (!west) _stage.drawFastVLine(wallX, wallY + 1, height - 1, edgeLight);
+            if (!south) _stage.fillRect(wallX, wallY + height - 2, width, 2, edgeShade);
+            if (!east) _stage.drawFastVLine(wallX + width - 1, wallY + 1, height - 1, edgeShade);
+            if (!north && !west) _stage.drawPixel(wallX, wallY, path);
+            if (!south && !east) _stage.drawPixel(wallX + width - 1, wallY + height - 1, path);
+
+            // Sample stone grain in board coordinates so it never resets at tile seams.
+            for (int row = (wallY + 3) & ~1; row < wallY + height - 2; row += 2) {
+              for (int col = (wallX + 3) & ~1; col < wallX + width - 2; col += 2) {
+                const unsigned grain = (col * 19u + row * 43u) ^ (col * row * 7u);
+                if (grain % 11 == 0) _stage.drawPixel(col, row, blend(stone, edgeShade, 0.34f));
+                else if (grain % 13 == 0) _stage.drawPixel(col, row, blend(stone, edgeLight, 0.38f));
+              }
+            }
+            const unsigned detail = (x * 37 + y * 61 + x * y * 13) % 47;
+            if (!south && detail % 4 == 0) {
+              const int mossX = wallX + width / 2 + int(detail % 3) - 1;
+              const int mossY = wallY + height - 3;
+              const uint16_t moss = blend(stone, rgb(94, 127, 107), 0.23f + light * 0.42f);
+              _stage.drawFastHLine(mossX - 2, mossY, 4, moss);
+              _stage.drawFastHLine(mossX, mossY - 1, 3, moss);
+            }
+          } else {
+            const unsigned gravel = (x * 19 + y * 41 + x * y * 7) % 23;
+            if (gravel % 3 == 0) _stage.drawFastHLine(left + 3 + gravel % 5, top + 4 + gravel / 4, 2, shade(path));
+            if (wallAt(x, y - 1)) _stage.drawFastHLine(left, top, grid.tile, blend(path, fog, 0.30f));
+          }
           continue;
         }
-        const float light = (before + (after - before) * glide) / 3.0f;
-        const uint16_t path = blend(rgb(63, 72, 92), rgb(172, 169, 150), light);
-        _stage.fillRect(left, top, grid.tile, grid.tile, path);
         if (tile == '#') {
-          const bool west = x > 1 && wallAt(x - 1, y), east = x < grid.width - 2 && wallAt(x + 1, y);
-          const bool north = y > 1 && wallAt(x, y - 1), south = y < grid.height - 2 && wallAt(x, y + 1);
-          const int wallX = left + (west ? 0 : 2), wallY = top + (north ? 0 : 2);
-          const int width = grid.tile - (wallX - left) - (east ? 0 : 2);
-          const int height = grid.tile - (wallY - top) - (south ? 0 : 2);
-          const uint16_t stone = blend(rgb(48, 60, 79), rgb(116, 134, 143), light);
-          const uint16_t edgeLight = blend(stone, rgb(187, 192, 185), 0.18f + light * 0.30f);
-          const uint16_t edgeShade = blend(fog, stone, 0.53f);
-          _stage.fillRect(wallX, wallY, width, height, stone);
-          if (!north) _stage.drawFastHLine(wallX, wallY, width, edgeLight);
-          if (!west) _stage.drawFastVLine(wallX, wallY + 1, height - 1, edgeLight);
-          if (!south) _stage.fillRect(wallX, wallY + height - 2, width, 2, edgeShade);
-          if (!east) _stage.drawFastVLine(wallX + width - 1, wallY + 1, height - 1, edgeShade);
-          if (!north && !west) _stage.drawPixel(wallX, wallY, path);
-          if (!south && !east) _stage.drawPixel(wallX + width - 1, wallY + height - 1, path);
-
-          // Sample stone grain in board coordinates so it never resets at tile seams.
-          for (int row = (wallY + 3) & ~1; row < wallY + height - 2; row += 2) {
-            for (int col = (wallX + 3) & ~1; col < wallX + width - 2; col += 2) {
-              const unsigned grain = (col * 19u + row * 43u) ^ (col * row * 7u);
-              if (grain % 11 == 0) _stage.drawPixel(col, row, blend(stone, edgeShade, 0.34f));
-              else if (grain % 13 == 0) _stage.drawPixel(col, row, blend(stone, edgeLight, 0.38f));
+          const uint16_t wood = rgb(150, 111, 99);
+          const uint16_t trim = rgb(205, 162, 127);
+          const uint16_t shadow = rgb(108, 77, 76);
+          _stage.fillRect(left, top, grid.tile, grid.tile, wood);
+          if (!wallAt(x, y - 1)) _stage.fillRect(left, top, grid.tile, 3, trim);
+          if (!wallAt(x - 1, y)) _stage.fillRect(left, top, 2, grid.tile, trim);
+          if (!wallAt(x, y + 1)) _stage.fillRect(left, top + grid.tile - 3, grid.tile, 3, shadow);
+          if (!wallAt(x + 1, y)) _stage.drawFastVLine(left + grid.tile - 1, top, grid.tile, shadow);
+          const unsigned grain = (x * 43 + y * 29 + x * y * 11) % 19;
+          if (grain % 3 != 0) _stage.drawFastHLine(left + 3 + grain % 6, top + 5 + grain / 2, 5 + grain % 7, rgb(171, 130, 110));
+        } else {
+          _stage.fillRect(left, top, grid.tile, grid.tile, floor);
+          _stage.drawFastHLine(left, top + grid.tile - 1, grid.tile, puzzle ? rgb(199, 157, 126) : rgb(203, 190, 142));
+          if (puzzle) _stage.drawFastHLine(left + 3, top + 3 + (x + y) % 3, 9, rgb(237, 208, 175));
+          else if ((x + 2 * y) % 3 == 0) _stage.drawFastHLine(left + 6, top + 15, 4, rgb(196, 177, 135));
+          if (tile == '.' || tile == '*') {
+            const bool occupied = tile == '*' && (step >= 1 || y * grid.width + x != _toyRollingTo);
+            const uint16_t cloth = occupied ? rgb(74, 156, 132) : rgb(89, 127, 133);
+            _stage.fillRoundRect(left + 1, top + 2, grid.tile - 2, grid.tile - 3, 4, shade(cloth));
+            _stage.fillRoundRect(left + 2, top + 2, grid.tile - 4, grid.tile - 5, 4, cloth);
+            for (int stripe = top + 5; stripe < top + grid.tile - 5; stripe += 4) {
+              _stage.drawFastHLine(left + 4, stripe, grid.tile - 8, blend(cloth, pal::paper, 0.48f));
+            }
+            if (occupied) ++onMats;
+          }
+          if (tile == 'B' || tile == '*') {
+            if (tile == 'B') {
+              // Layouts keep all mats off the outer walls. A ball against one cannot return.
+              stranded |= x == 1 || x == grid.width - 2 || y == 1 || y == grid.height - 2 ||
+                          ((_board[y][x - 1] == '#' || _board[y][x + 1] == '#') &&
+                           (_board[y - 1][x] == '#' || _board[y + 1][x] == '#'));
+            }
+            if (y * grid.width + x != _toyRollingTo || step >= 1) {
+              drawToy(cx, cy, tile == '*', 0);
             }
           }
-          const unsigned detail = (x * 37 + y * 61 + x * y * 13) % 47;
-          if (!south && detail % 4 == 0) {
-            const int mossX = wallX + width / 2 + int(detail % 3) - 1;
-            const int mossY = wallY + height - 3;
-            const uint16_t moss = blend(stone, rgb(94, 127, 107), 0.23f + light * 0.42f);
-            _stage.drawFastHLine(mossX - 2, mossY, 4, moss);
-            _stage.drawFastHLine(mossX, mossY - 1, 3, moss);
-          }
-        } else {
-          const unsigned gravel = (x * 19 + y * 41 + x * y * 7) % 23;
-          if (gravel % 3 == 0) _stage.drawFastHLine(left + 3 + gravel % 5, top + 4 + gravel / 4, 2, shade(path));
-          if (wallAt(x, y - 1)) _stage.drawFastHLine(left, top, grid.tile, blend(path, fog, 0.30f));
-        }
-        continue;
-      }
-      if (tile == '#') {
-        const uint16_t wood = rgb(150, 111, 99);
-        const uint16_t trim = rgb(205, 162, 127);
-        const uint16_t shadow = rgb(108, 77, 76);
-        _stage.fillRect(left, top, grid.tile, grid.tile, wood);
-        if (!wallAt(x, y - 1)) _stage.fillRect(left, top, grid.tile, 3, trim);
-        if (!wallAt(x - 1, y)) _stage.fillRect(left, top, 2, grid.tile, trim);
-        if (!wallAt(x, y + 1)) _stage.fillRect(left, top + grid.tile - 3, grid.tile, 3, shadow);
-        if (!wallAt(x + 1, y)) _stage.drawFastVLine(left + grid.tile - 1, top, grid.tile, shadow);
-        const unsigned grain = (x * 43 + y * 29 + x * y * 11) % 19;
-        if (grain % 3 != 0) _stage.drawFastHLine(left + 3 + grain % 6, top + 5 + grain / 2, 5 + grain % 7, rgb(171, 130, 110));
-      } else {
-        _stage.fillRect(left, top, grid.tile, grid.tile, floor);
-        _stage.drawFastHLine(left, top + grid.tile - 1, grid.tile, puzzle ? rgb(199, 157, 126) : rgb(203, 190, 142));
-        if (puzzle) _stage.drawFastHLine(left + 3, top + 3 + (x + y) % 3, 9, rgb(237, 208, 175));
-        else if ((x + 2 * y) % 3 == 0) _stage.drawFastHLine(left + 6, top + 15, 4, rgb(196, 177, 135));
-        if (tile == '.' || tile == '*') {
-          const bool occupied = tile == '*' && (step >= 1 || y * grid.width + x != _toyRollingTo);
-          const uint16_t cloth = occupied ? rgb(74, 156, 132) : rgb(89, 127, 133);
-          _stage.fillRoundRect(left + 1, top + 2, grid.tile - 2, grid.tile - 3, 4, shade(cloth));
-          _stage.fillRoundRect(left + 2, top + 2, grid.tile - 4, grid.tile - 5, 4, cloth);
-          for (int stripe = top + 5; stripe < top + grid.tile - 5; stripe += 4) {
-            _stage.drawFastHLine(left + 4, stripe, grid.tile - 8, blend(cloth, pal::paper, 0.48f));
-          }
-          if (occupied) ++onMats;
-        }
-        if (tile == 'B' || tile == '*') {
-          if (tile == 'B') {
-            // Layouts keep all mats off the outer walls. A ball against one cannot return.
-            stranded |= x == 1 || x == grid.width - 2 || y == 1 || y == grid.height - 2 ||
-                        ((_board[y][x - 1] == '#' || _board[y][x + 1] == '#') &&
-                         (_board[y - 1][x] == '#' || _board[y + 1][x] == '#'));
-          }
-          if (y * grid.width + x != _toyRollingTo || step >= 1) {
-            drawToy(cx, cy, tile == '*', 0);
-          }
         }
       }
     }
-  }
-  if (maze && _mouseTile >= 0 && !_boardCompleteAt) {
-    const float run = _mouseRunLength * runProgress;
-    const int leg = min(int(run), max(0, int(_mouseRunLength) - 1));
-    const int from = _mouseRunLength ? _mouseRun[leg] : _mouseTile;
-    const int to = _mouseRunLength ? _mouseRun[leg + 1] : _mouseTile;
-    const float fraction = run - leg;
-    const int fromX = from % grid.width, fromY = from / grid.width;
-    const int toX = to % grid.width, toY = to / grid.width;
-    const int x = fraction < 0.5f ? fromX : toX, y = fraction < 0.5f ? fromY : toY;
-    const uint8_t light = mazeLight(x, y, _boardFrom) + mazeLight(x, y, _boardCat);
-    if (light) {
-      const int mx = grid.left + lroundf((fromX + (toX - fromX) * fraction + 0.5f) * grid.tile);
-      const int my = BOARD_Y + lroundf((fromY + (toY - fromY) * fraction + 0.5f) * grid.tile);
-      int dx = toX - fromX, dy = toY - fromY;
-      if (!dx && !dy) {
-        const int awayX = x - _boardCat % grid.width, awayY = y - _boardCat / grid.width;
-        if (abs(awayX) > abs(awayY)) dx = awayX > 0 ? 1 : -1;
-        else dy = awayY > 0 ? 1 : -1;
+    if (maze && _mouseTile >= 0 && !_boardCompleteAt) {
+      const float run = _mouseRunLength * runProgress;
+      const int leg = min(int(run), max(0, int(_mouseRunLength) - 1));
+      const int from = _mouseRunLength ? _mouseRun[leg] : _mouseTile;
+      const int to = _mouseRunLength ? _mouseRun[leg + 1] : _mouseTile;
+      const float fraction = run - leg;
+      const int fromX = from % grid.width, fromY = from / grid.width;
+      const int toX = to % grid.width, toY = to / grid.width;
+      const int x = fraction < 0.5f ? fromX : toX, y = fraction < 0.5f ? fromY : toY;
+      const uint8_t light = mazeLight(x, y, _boardFrom) + mazeLight(x, y, _boardCat);
+      if (light) {
+        const int mx = grid.left + lroundf((fromX + (toX - fromX) * fraction + 0.5f) * grid.tile);
+        const int my = BOARD_Y + lroundf((fromY + (toY - fromY) * fraction + 0.5f) * grid.tile);
+        int dx = toX - fromX, dy = toY - fromY;
+        if (!dx && !dy) {
+          const int awayX = x - _boardCat % grid.width, awayY = y - _boardCat / grid.width;
+          if (abs(awayX) > abs(awayY)) dx = awayX > 0 ? 1 : -1;
+          else dy = awayY > 0 ? 1 : -1;
+        }
+        const bool running = _mouseRunLength && runProgress < 1;
+        const int stride = running ? ((now / 55) % 2 ? 1 : -1) : 0;
+        drawMazeMouse(_stage, mx, my, dx, dy, 0.72f + light * 0.045f, stride);
       }
-      const bool running = _mouseRunLength && runProgress < 1;
-      const int stride = running ? ((now / 55) % 2 ? 1 : -1) : 0;
-      drawMazeMouse(_stage, mx, my, dx, dy, 0.72f + light * 0.045f, stride);
     }
-  }
-  if (puzzle && _toyRollingTo >= 0 && step < 1) {
-    const int dx = _toyRollingTo % grid.width - toX, dy = _toyRollingTo / grid.width - toY;
-    const int ballX = grid.left + lroundf((toX + dx * glide + 0.5f) * grid.tile);
-    const int ballY = BOARD_Y + lroundf((toY + dy * glide + 0.5f) * grid.tile);
-    drawToy(ballX, ballY, false, glide * 3.6f);
-  }
-  const int cx = grid.left + lroundf((fromX + (toX - fromX) * glide + 0.5f) * grid.tile);
-  const int cy = BOARD_Y + lroundf((fromY + (toY - fromY) * glide + 1) * grid.tile) - 1;
-  CatPose pose;
-  pose.scale = maze ? 0.15f : 0.225f;
-  pose.outfit = static_cast<uint8_t>(_pet.outfit(_pet.selected()));
-  colorCat(pose, _pet.coat(_pet.selected()), _pet.features(_pet.selected()));
-  drawCatPose(_stage, cx, cy, pose, 0, 0, sinf(step * PI) * 0.7f, toX < fromX ? -1 : 1, step * 2 * PI);
-  _stage.setFont(&fonts::FreeSansBold9pt7b);
-  _stage.setTextColor(maze ? pal::paper : pal::ink);
-  _stage.setTextDatum(textdatum_t::middle_center);
-  _stage.drawString(_boardCompleteAt && step >= 1 ? (puzzle ? "Tidy! +4 coins" : "Mouse caught! +3 coins") :
-                   stranded ? "Toy stuck. Tap Undo" :
-                   _boardBlockedUntil ? "Blocked. Try another side" :
-                   puzzle ? "Roll both toys onto mats" : "Chase the mouse", W / 2, 12);
-  if (maze && !_boardCompleteAt) {
-    _stage.setFont(&fonts::Font0);
-    _stage.drawString(_mouseRunLength && runProgress < 1 ? "It scurried ahead!" : "Tap or hold in line with the cat", W / 2, 25);
-  }
-  if (puzzle && !_boardCompleteAt) {
-    _stage.setFont(&fonts::Font0);
-    char goal[35];
-    snprintf(goal, sizeof(goal), "Mats %d/2   Undo %u", onMats, unsigned(_toyUndoCount));
-    _stage.drawString(goal, W / 2, 27);
-  }
-  _stage.pushSprite(&_lcd, 0, STAGE_Y);
+    if (puzzle && _toyRollingTo >= 0 && step < 1) {
+      const int dx = _toyRollingTo % grid.width - toX, dy = _toyRollingTo / grid.width - toY;
+      const int ballX = grid.left + lroundf((toX + dx * glide + 0.5f) * grid.tile);
+      const int ballY = BOARD_Y + lroundf((toY + dy * glide + 0.5f) * grid.tile);
+      drawToy(ballX, ballY, false, glide * 3.6f);
+    }
+    const int cx = grid.left + lroundf((fromX + (toX - fromX) * glide + 0.5f) * grid.tile);
+    const int cy = BOARD_Y + lroundf((fromY + (toY - fromY) * glide + 1) * grid.tile) - 1;
+    CatPose pose;
+    pose.scale = maze ? 0.15f : 0.225f;
+    pose.outfit = static_cast<uint8_t>(_pet.outfit(_pet.selected()));
+    colorCat(pose, _pet.coat(_pet.selected()), _pet.features(_pet.selected()));
+    drawCatPose(_stage, cx, cy, pose, 0, 0, sinf(step * PI) * 0.7f, toX < fromX ? -1 : 1, step * 2 * PI);
+    _stage.setFont(&fonts::FreeSansBold9pt7b);
+    _stage.setTextColor(maze ? pal::paper : pal::ink);
+    _stage.setTextDatum(textdatum_t::middle_center);
+    _stage.drawString(_boardCompleteAt && step >= 1 ? (puzzle ? "Tidy! +4 coins" : "Mouse caught! +3 coins") :
+                     stranded ? "Toy stuck. Tap Undo" :
+                     _boardBlockedUntil ? "Blocked. Try another side" :
+                     puzzle ? "Roll both toys onto mats" : "Chase the mouse", W / 2, 12);
+    if (maze && !_boardCompleteAt) {
+      _stage.setFont(&fonts::Font0);
+      _stage.drawString(_mouseRunLength && runProgress < 1 ? "It scurried ahead!" : "Tap or hold in line with the cat", W / 2, 25);
+    }
+    if (puzzle && !_boardCompleteAt) {
+      _stage.setFont(&fonts::Font0);
+      char goal[35];
+      snprintf(goal, sizeof(goal), "Mats %d/2   Undo %u", onMats, unsigned(_toyUndoCount));
+      _stage.drawString(goal, W / 2, 27);
+    }
+  });
 }
 
-void Ui::drawGarden() {
+void Ui::drawGarden() const {
   auto& g = _stage;
   g.fillScreen(rgb(192, 224, 226));
   for (int y = 0; y < 72; y += 12) {
@@ -3898,49 +4005,51 @@ void Ui::drawBugHunt(uint32_t now) {
     return;
   }
   if (elapsed < HUNT_MS) spawnBugs(now);
-  drawGarden();
-  CatPose cat;
-  cat.scale = catScale(_pet.stage()) * 0.84f;
-  colorCat(cat, _pet.coat(_pet.selected()), _pet.features(_pet.selected()));
-  cat.look = direction * 3;
-  const int jump = lroundf(frame.lift * 26);
-  _stage.fillEllipse(lroundf(_huntCatX), FLOOR_Y, 18 - jump / 3, 4, rgb(116, 162, 86));
-  if (elapsed < HUNT_MS || _huntPounce.active()) {
-    for (int i = 0; i < 3; ++i) {
-      const Bug& bug = _bugs[i];
-      if (!bug.live) continue;
-      const int crawlDirection = cosf((now - bug.born) * 0.0035f) < 0 ? -1 : 1;
-      const int x = i == _huntTarget ? bug.x : bug.drawX(now);
-      if (i == _huntTarget) _stage.drawEllipse(x, bug.y, 14, 10, pal::paper);
-      _stage.fillEllipse(x, bug.y + (bug.bee ? 11 : 5), bug.bee ? 5 : 7, 2, rgb(140, 179, 111));
-      drawHuntBug(_stage, x, bug.y, crawlDirection, bug.bee, bug.scale, now);
+  const bool finished = elapsed >= HUNT_MS && !_huntPounce.active();
+  if (finished) rewardHunt();
+  present(STAGE_Y, STAGE_H, [&] {
+    drawGarden();
+    CatPose cat;
+    cat.scale = catScale(_pet.stage()) * 0.84f;
+    colorCat(cat, _pet.coat(_pet.selected()), _pet.features(_pet.selected()));
+    cat.look = direction * 3;
+    const int jump = lroundf(frame.lift * 26);
+    _stage.fillEllipse(lroundf(_huntCatX), FLOOR_Y, 18 - jump / 3, 4, rgb(116, 162, 86));
+    if (elapsed < HUNT_MS || _huntPounce.active()) {
+      for (int i = 0; i < 3; ++i) {
+        const Bug& bug = _bugs[i];
+        if (!bug.live) continue;
+        const int crawlDirection = cosf((now - bug.born) * 0.0035f) < 0 ? -1 : 1;
+        const int x = i == _huntTarget ? bug.x : bug.drawX(now);
+        if (i == _huntTarget) _stage.drawEllipse(x, bug.y, 14, 10, pal::paper);
+        _stage.fillEllipse(x, bug.y + (bug.bee ? 11 : 5), bug.bee ? 5 : 7, 2, rgb(140, 179, 111));
+        drawHuntBug(_stage, x, bug.y, crawlDirection, bug.bee, bug.scale, now);
+      }
     }
-  }
-  drawCatPose(_stage, lroundf(_huntCatX), FLOOR_Y - jump, cat, 0, 0,
-              frame.lift * 0.7f, direction, 0, frame.reach);
-  if (_catchAt && now - _catchAt < 280) {
-    const int radius = 3 + (now - _catchAt) / 21;
-    for (int side : {-1, 1}) {
-      _stage.drawLine(_catchX + side * radius, _catchY - radius, _catchX + side * (radius + 4), _catchY - radius - 4, pal::white);
+    drawCatPose(_stage, lroundf(_huntCatX), FLOOR_Y - jump, cat, 0, 0,
+                frame.lift * 0.7f, direction, 0, frame.reach);
+    if (_catchAt && now - _catchAt < 280) {
+      const int radius = 3 + (now - _catchAt) / 21;
+      for (int side : {-1, 1}) {
+        _stage.drawLine(_catchX + side * radius, _catchY - radius, _catchX + side * (radius + 4), _catchY - radius - 4, pal::white);
+      }
     }
-  }
-  _stage.fillRoundRect(45, 4, W - 90, 36, 8, pal::paper);
-  _stage.setFont(&fonts::Font2);
-  _stage.setTextColor(pal::ink);
-  _stage.setTextDatum(textdatum_t::middle_center);
-  char status[32];
-  if (elapsed >= HUNT_MS && !_huntPounce.active()) {
-    rewardHunt();
-    snprintf(status, sizeof(status), "%u caught, +%u coins", unsigned(_caught), unsigned(Pet::gameCoins(_caught, true)));
-    _stage.drawString("Round finished", W / 2, 13);
-    _stage.drawString(status, W / 2, 30);
-  } else {
-    const uint32_t seconds = elapsed < HUNT_MS ? (HUNT_MS - elapsed + 999) / 1000 : 0;
-    snprintf(status, sizeof(status), "%u caught   %lu s", unsigned(_caught), (unsigned long)seconds);
-    _stage.drawString("Tap a bug to pounce", W / 2, 13);
-    _stage.drawString(status, W / 2, 30);
-  }
-  _stage.pushSprite(&_lcd, 0, STAGE_Y);
+    _stage.fillRoundRect(45, 4, W - 90, 36, 8, pal::paper);
+    _stage.setFont(&fonts::Font2);
+    _stage.setTextColor(pal::ink);
+    _stage.setTextDatum(textdatum_t::middle_center);
+    char status[32];
+    if (finished) {
+      snprintf(status, sizeof(status), "%u caught, +%u coins", unsigned(_caught), unsigned(Pet::gameCoins(_caught, true)));
+      _stage.drawString("Round finished", W / 2, 13);
+      _stage.drawString(status, W / 2, 30);
+    } else {
+      const uint32_t seconds = elapsed < HUNT_MS ? (HUNT_MS - elapsed + 999) / 1000 : 0;
+      snprintf(status, sizeof(status), "%u caught   %lu s", unsigned(_caught), (unsigned long)seconds);
+      _stage.drawString("Tap a bug to pounce", W / 2, 13);
+      _stage.drawString(status, W / 2, 30);
+    }
+  });
 }
 
 // --------------------------------------------------------------------------

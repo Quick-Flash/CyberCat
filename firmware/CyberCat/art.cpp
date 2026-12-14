@@ -28,7 +28,7 @@ struct Painter {
     g.fillTriangle(X(x0), Y(y0), X(x1), Y(y1), X(x2), Y(y2), tone(c));
   }
   void line(float x0, float y0, float x1, float y1, float w, uint16_t c) {
-    g.drawWideLine(X(x0), Y(y0), X(x1), Y(y1), max(0.5f, w * s), tone(c));
+    wideLine(g, X(x0), Y(y0), X(x1), Y(y1), max(0.5f, w * s), tone(c));
   }
   // Arc stroke; angles in degrees, 0 = right, clockwise
   void arc(float x, float y, float r, float w, float a0, float a1, uint16_t c) {

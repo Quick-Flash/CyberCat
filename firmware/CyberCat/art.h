@@ -52,6 +52,16 @@ struct CatPose {
   float    dark = 0;     // 0..1 blend toward night blue
 };
 
+// drawWideLine, keeping the clip: LovyanGFX clears the clip after a wide line, which lets
+// the rest of a strip draw outside its buffer.
+template <typename Color>
+inline void wideLine(lgfx::LovyanGFX& g, float x0, float y0, float x1, float y1, float r, Color color) {
+  int32_t x, y, w, h;
+  g.getClipRect(&x, &y, &w, &h);
+  g.drawWideLine(x0, y0, x1, y1, r, color);
+  g.setClipRect(x, y, w, h);
+}
+
 // (cx, floorY) is the point between the front paws, on the floor
 void drawCatSitting(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& p);
 void drawCatPose(lgfx::LovyanGFX& g, int cx, int floorY, const CatPose& p,

@@ -4,6 +4,7 @@
 #include "pet.h"
 
 struct CatPose;
+struct RoomFrame;
 // Draws the 96×96 portrait; top skips that many rows, for rendering in strips.
 void renderCatPortrait(lgfx::LovyanGFX& target, const Pet& pet, uint8_t cat, int top = 0);
 
@@ -27,10 +28,15 @@ class Ui {
   void redrawAll();
   void drawHeader(bool force);
   void drawClock(bool force);
-  void drawIdleClock(uint32_t now);
-  void drawRoomHud(uint32_t now);
-  void drawCatName(uint8_t cat, int x, int y);
-  void drawRoomNames(int activeX);
+  struct IdleClockLayout { float progress, size; int x, y; char text[6]; const char* period; };
+  IdleClockLayout idleClockLayout(uint32_t now) const;
+  void frameIdleClock(uint32_t now);
+  void drawIdleClock(uint32_t now) const;
+  void drawRoomHud(uint32_t now) const;
+  void placeNameTag(uint8_t cat, int x, int y);
+  void layoutRoomNames(int activeX);
+  void drawCatName(uint8_t cat) const;
+  void drawRoomNames() const;
   void trackFeedback(uint32_t now);
   void drawOptions(const char* message = nullptr);
 #if CYBERCAT_TEST_BUILD
@@ -57,7 +63,7 @@ class Ui {
   void drawYarnRally(uint32_t now);
   enum class DuoPhase : uint8_t { Ready, Playing, Won, Lost };
   enum class DuoDifficulty : uint8_t { Easy, Normal, Hard };
-  void drawDuoDifficulty();
+  void drawDuoDifficulty() const;
   bool pressDuoDifficulty(int x, int y);
   DuoDifficulty duoDifficulty() const;
   int treatFallMs() const;
@@ -109,13 +115,16 @@ class Ui {
   void drawButton(int i, bool pressed);
   void drawConfirm(const char* message = nullptr);
   void renderStage();
-  void drawRoom(float darkness);
+  void drawRoomFrame(const RoomFrame& frame) const;
+  // Runs draw once per strip of the screen area starting at screenY, each into the strip buffer.
+  template <typename Draw> void present(int screenY, int height, Draw draw) const;
+  void drawRoom(float darkness) const;
   int windowX() const;
   int wallLightX() const;
   float roomDarkness(float outdoors, float shadePosition) const;
-  void drawBubble(int x, int y, Reaction what);
+  void drawBubble(int x, int y, Reaction what) const;
   void drawBugHunt(uint32_t now);
-  void drawGarden();
+  void drawGarden() const;
   void spawnBugs(uint32_t now);
   bool targetBug(int x, int y, uint32_t now);
   void rewardHunt();
@@ -135,7 +144,7 @@ class Ui {
   bool needsBreak(uint8_t cat, uint32_t now) const;
   void startBreak(int x, uint32_t now);
   void updateBall(uint32_t now, uint32_t elapsed);
-  void drawRoomBall(uint32_t now, int catX, int catFloor, const CatPose& pose);
+  void drawRoomBall(uint32_t now, int catX, int catFloor, const CatPose& pose) const;
   void updateWish(uint32_t now);
   void fulfillWish(Wish wish);
   void updateSocial(uint32_t now, bool busy);
@@ -150,7 +159,10 @@ class Ui {
 
   LGFX&       _lcd;
   Pet&        _pet;
-  LGFX_Sprite _stage;
+  // Drawn a strip at a time (see present), so drawing may run several times per frame.
+  mutable LGFX_Sprite _stage;
+  static constexpr int STRIP_ROWS = 50;
+  uint8_t* _strips[2] = {};  // each W × STRIP_ROWS RGB565 pixels, DMA capable
   void (*_configureWiFi)();
   void (*_recalibrateTouch)();
   void (*_clearDeviceSettings)();
@@ -273,6 +285,7 @@ class Ui {
   };
   Animation _reactions[Pet::MAX_CATS];
   Animation& animation() { return _reactions[_pet.selected()]; }
+  const Animation& animation() const { return _reactions[_pet.selected()]; }
   uint32_t _lastFrame = 0;
   uint32_t _nextBlink = 0;
   uint32_t _blinkUntil = 0;
