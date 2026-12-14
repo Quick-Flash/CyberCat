@@ -176,6 +176,7 @@ class Ui {
   uint32_t _grudgeUntil = 0;  // cats keep sulking after the phone is put down
   bool sulking() const;
   void holdGrudge(uint32_t ms, uint32_t now);
+  void easeGrudge(uint32_t ms, uint32_t now);
   uint32_t _proudUntil = 0;  // a good app's goal was met on the phone
   static constexpr uint32_t PROUD_MS = 2 * 60 * 1000UL;
   static constexpr uint8_t GOAL_LOVE = 15;

@@ -666,9 +666,7 @@ void Ui::update() {
     _pet.phoneSulk(owed);
     holdGrudge(owed * 30000, now);
   }
-  if (const uint32_t good = takeGoodAppReports()) {
-    if (_grudgeUntil) _grudgeUntil = int32_t(_grudgeUntil - now) > int32_t(good * GOOD_APP_GRUDGE_MS) ? _grudgeUntil - good * GOOD_APP_GRUDGE_MS : now;
-  }
+  if (const uint32_t good = takeGoodAppReports()) easeGrudge(good * GOOD_APP_GRUDGE_MS, now);
   if (_grudgeUntil && int32_t(_grudgeUntil - now) <= 0) _grudgeUntil = 0;
 
   if (_mode == Mode::Play) {
@@ -681,7 +679,7 @@ void Ui::update() {
     if (phoneGoalMet()) {
       _pet.cheer(GOAL_LOVE);
       _proudUntil = now + PROUD_MS;
-      _grudgeUntil = 0;  // a met goal is forgiven
+      easeGrudge(GOAL_GRUDGE_MS, now);
     }
     if (_proudUntil && int32_t(_proudUntil - now) <= 0) _proudUntil = 0;
     if (_pet.revision() != _seenRevision) {
@@ -4342,6 +4340,10 @@ void Ui::goToPerch() {
 }
 
 bool Ui::sulking() const { return phoneAgitated() || _grudgeUntil; }
+
+void Ui::easeGrudge(uint32_t ms, uint32_t now) {
+  if (_grudgeUntil) _grudgeUntil = int32_t(_grudgeUntil - now) > int32_t(ms) ? _grudgeUntil - ms : now;
+}
 
 void Ui::holdGrudge(uint32_t ms, uint32_t now) {
   ms = min(ms, GRUDGE_MAX_MS);

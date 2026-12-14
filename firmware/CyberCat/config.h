@@ -125,9 +125,11 @@ constexpr uint32_t AGE_ADULT_MIN = 14 * 24 * 60;
 constexpr uint8_t SULK_LOVE = 1;
 constexpr int16_t SULK_FOOD = 5, SULK_FUN = 5;
 // After the phone is put down the cats hold a grudge for half the time it was over, up to
-// this long; each report of a good app in use takes GOOD_APP_GRUDGE_MS off it.
+// this long. Each report of a good app in use (every 15 s) takes GOOD_APP_GRUDGE_MS off it,
+// and meeting a good app's daily goal takes GOAL_GRUDGE_MS off.
 constexpr uint32_t GRUDGE_MAX_MS = 15UL * 60 * 1000;
-constexpr uint32_t GOOD_APP_GRUDGE_MS = 30UL * 1000;
+constexpr uint32_t GOOD_APP_GRUDGE_MS = 10UL * 1000;
+constexpr uint32_t GOAL_GRUDGE_MS = 5UL * 60 * 1000;
 
 // Save changes to flash at most this often, to spare it wear; purchases save on the spot.
 constexpr uint32_t SAVE_INTERVAL_MS = 5UL * 60 * 1000;
