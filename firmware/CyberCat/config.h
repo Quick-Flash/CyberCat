@@ -120,9 +120,7 @@ constexpr uint32_t PET_COOLDOWN_MS = 2000;
 constexpr uint32_t AGE_YOUNG_MIN = 7 * 24 * 60;
 constexpr uint32_t AGE_ADULT_MIN = 14 * 24 * 60;
 
-// Persist to flash at most this often (plus right after reset). Each save blocks for 10-60 ms
-// and wears the flash, so changes wait; only purchases save on the spot.
+// Save changes to flash at most this often, to spare it wear; purchases save on the spot.
 constexpr uint32_t SAVE_INTERVAL_MS = 5UL * 60 * 1000;
-constexpr uint32_t SAVE_AFTER_ACTION_MS = 2UL * 60 * 1000;
 
 // Hold the title bar this long to start over

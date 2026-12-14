@@ -38,7 +38,7 @@ class Pet {
   bool reset();          // clear the household and save fresh setup
   void update();         // call every loop; advances the simulation clock
   void saveIfDue();
-  void saveNow() { if (_dirty) save(); }  // before a restart
+  void saveNow();  // before a restart: saves and waits for the write
 #if CYBERCAT_TEST_BUILD
   bool beginTest();
   bool testMode() const { return _testMode; }
@@ -248,7 +248,7 @@ class Pet {
   const Saved& active() const { return _house.cats[_house.selected]; }
   static Saved kitten();
   void simulateMinute(Saved& cat);
-  void changed(bool important);
+  void changed();
   bool save();
 
   Household _house{};
@@ -259,6 +259,5 @@ class Pet {
   bool     _testMode = false;
 #endif
   bool     _dirty = false;
-  bool     _saveSoon = false;
   uint32_t _revision = 0;
 };

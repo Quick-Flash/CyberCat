@@ -21,6 +21,31 @@ constexpr uint32_t VET_AFTER_MINUTES = 24 * 60;
 constexpr uint8_t STARTER_DECOR = (1 << uint8_t(Decor::Lamp)) | (1 << uint8_t(Decor::Picture)) | (1 << uint8_t(Decor::PottedPlant));
 
 Preferences prefs;
+// Handed from save() to the saver task.
+SemaphoreHandle_t saveLock;
+TaskHandle_t saveTask;
+uint8_t saveCopy[1024];
+size_t saveSize = 0;
+volatile bool saveQueued = false, saveBusy = false;
+
+void saverTask(void*) {
+  static uint8_t writing[sizeof(saveCopy)];
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    xSemaphoreTake(saveLock, portMAX_DELAY);
+    if (!saveQueued) {
+      xSemaphoreGive(saveLock);
+      continue;
+    }
+    const size_t size = saveSize;
+    memcpy(writing, saveCopy, size);
+    saveQueued = false;
+    saveBusy = true;
+    xSemaphoreGive(saveLock);
+    if (prefs.putBytes("house", writing, size) != size) Serial.println("[pet] save failed");
+    saveBusy = false;
+  }
+}
 
 void add(int16_t& v, int delta) { v = constrain(v + delta, 0, kMax); }
 }  // namespace
@@ -62,6 +87,8 @@ void Pet::migrateHouse(const HouseholdData<Slots, DecorSlots>& previous) {
 
 void Pet::begin() {
   prefs.begin("cybercat", false);
+  saveLock = xSemaphoreCreateMutex();
+  xTaskCreatePinnedToCore(saverTask, "save", 3072, nullptr, 1, &saveTask, 0);
   const size_t size = prefs.getBytesLength("house");
   constexpr size_t v6Size = offsetof(LegacyV7, adoptedDay);
   LegacyV7 previous{};
@@ -199,25 +226,25 @@ bool Pet::rename(const char* name) {
 void Pet::select(uint8_t cat) {
   if (cat >= _house.count || cat == _house.selected) return;
   _house.selected = cat;
-  changed(true);
+  changed();
 }
 
 void Pet::annoy(uint8_t loveLoss) {
   auto& love = _house.affection[_house.selected];
   love = max(0, int(love) - loveLoss);
-  changed(true);
+  changed();
 }
 
 void Pet::toyPlay() {
   addCare(active().stats.fun, TOY_FUN);
   addCare(active().stats.energy, -TOY_ENERGY);
-  changed(true);
+  changed();
 }
 
 void Pet::cheer(uint8_t loveGain) {
   auto& love = _house.affection[_house.selected];
   love = min(100, int(love) + loveGain);
-  changed(true);
+  changed();
 }
 
 Social Pet::meet(uint8_t other, uint8_t roll) const {
@@ -260,7 +287,7 @@ void Pet::finishVisit(uint8_t other, Social action) {
   }
   if (count() != previous.count || _house.partners[a] != previous.partners[a]) {
     commit(previous);
-  } else changed(true);
+  } else changed();
 }
 
 bool Pet::siblings(uint8_t a, uint8_t b) const {
@@ -311,20 +338,20 @@ void Pet::changeTestStat(TestStat stat, int delta) {
       _house.affection[selected()] = constrain(int(affection()) + delta, 0, 100);
       break;
   }
-  changed(false);
+  changed();
 }
 
 void Pet::setTestAge(Stage stage) {
   if (!_testMode) return;
   active().ageMinutes = stage == Stage::Adult ? AGE_ADULT_MIN : stage == Stage::Young ? AGE_YOUNG_MIN : 0;
-  changed(false);
+  changed();
 }
 
 void Pet::changeTestAge(int days) {
   if (!_testMode) return;
   const int64_t age = int64_t(active().ageMinutes) + int64_t(days) * 1440;
   active().ageMinutes = constrain(age, int64_t(0), int64_t(UINT32_MAX));
-  changed(false);
+  changed();
 }
 
 void Pet::setTestIllness(bool ill, bool vet) {
@@ -334,14 +361,14 @@ void Pet::setTestIllness(bool ill, bool vet) {
   const uint32_t start = now - (vet ? VET_AFTER_MINUTES : 0);
   _house.sickSince[selected()] = ill ? (start ? start : UINT32_MAX) : 0;
   _house.nextIllness[selected()] = now + WEEK_MINUTES + random(1440);
-  changed(false);
+  changed();
 }
 
 bool Pet::addTestCat(Gender gender) {
   if (!_testMode || count() + roomReady() >= MAX_CATS) return false;
   const char* name = gender == Gender::Female ? "Test girl" : "Test boy";
   addShelterCat({name, static_cast<Coat>(random(static_cast<int>(Coat::Count))), gender, true});
-  changed(false);
+  changed();
   return true;
 }
 
@@ -364,7 +391,7 @@ const char* Pet::testRelationship(uint8_t other, TestRelationship action) {
   }
   const int target = action == TestRelationship::Kitten ? 100 : 60;
   _house.bonds[cat][other] = _house.bonds[other][cat] = max(target, int(bond(cat, other)));
-  changed(false);
+  changed();
   return action == TestRelationship::Friends ? "Friends now" :
          action == TestRelationship::Pair ? "Spouses now" : "Kitten born. Check Rooms";
 }
@@ -661,7 +688,7 @@ void Pet::updateCare() {
   for (uint8_t i = 0; i < count(); ++i) {
     if (!sick(i) && _house.nextIllness[i] && _house.careMinute >= _house.nextIllness[i]) {
       _house.sickSince[i] = _house.careMinute;
-      changed(true);
+      changed();
     }
     if (sick(i)) add(_house.cats[i].stats.health, rate(-ILLNESS_HEALTH_LOSS, drainPercent(careDrain()), _house.careMinute));
   }
@@ -708,7 +735,7 @@ void Pet::rewardDuoGame(uint8_t other) {
 void Pet::rewardGame(uint8_t coins) {
   if (!coins) return;
   _house.coins = min(9999, int(_house.coins) + coins);
-  changed(true);
+  changed();
 }
 
 uint8_t Pet::price(Decor item) {
@@ -800,7 +827,7 @@ void Pet::update() {
     }
     ++_house.careMinute;
     updateCare();
-    changed(false);
+    changed();
   }
 }
 
@@ -856,7 +883,7 @@ Reaction Pet::play() {
   addCare(active().stats.fun, PLAY_FUN);
   addCare(active().stats.energy, -PLAY_ENERGY);
   addCare(active().stats.food, -PLAY_FOOD);
-  changed(true);
+  changed();
   return Reaction::Play;
 }
 
@@ -866,7 +893,7 @@ void Pet::startGame(uint8_t cat) {
   playing.sleeping = false;
   addCare(playing.stats.energy, -30);
   addCare(playing.stats.food, -15);
-  changed(true);
+  changed();
 }
 
 Reaction Pet::pet() {
@@ -877,7 +904,7 @@ Reaction Pet::pet() {
   auto& love = _house.affection[_house.selected];
   love = min(100, int(love) + 1);
   addCare(active().stats.fun, PET_FUN);
-  changed(true);
+  changed();
   return Reaction::Purr;
 }
 
@@ -893,12 +920,12 @@ void Pet::fulfillWish(uint8_t cat) {
   auto& love = _house.affection[cat];
   love = min(100, int(love) + 2);
   addCare(_house.cats[cat].stats.fun, 60);
-  changed(true);
+  changed();
 }
 
 Reaction Pet::toggleSleep() {
   active().sleeping = active().sleeping ? AWAKE : TUCKED_IN;
-  changed(true);
+  changed();
   return active().sleeping ? Reaction::FellAsleep : Reaction::WokeUp;
 }
 
@@ -937,22 +964,34 @@ bool Pet::needsAttention() const {
   return false;
 }
 
-void Pet::changed(bool important) {
+void Pet::changed() {
   _revision++;
   _dirty = true;
-  if (important) _saveSoon = true;
 }
 
 void Pet::saveIfDue() {
-  if (!_dirty) return;
-  uint32_t since = millis() - _lastSave;
-  if (since >= SAVE_INTERVAL_MS || (_saveSoon && since >= SAVE_AFTER_ACTION_MS)) save();
+  if (_dirty && millis() - _lastSave >= SAVE_INTERVAL_MS) save();
 }
 
+// Writing flash blocks for 10-60 ms, so a task on core 0 does it. save() copies the household
+// under the lock and wakes the task, which writes the newest copy; an older copy never lands
+// after a newer one.
 bool Pet::save() {
   _lastSave = millis();
-  if (!testMode() && prefs.putBytes("house", &_house, sizeof(Household)) != sizeof(Household)) return false;
   _dirty = false;
-  _saveSoon = false;
+  if (testMode()) return true;
+  static_assert(sizeof(Household) <= sizeof(saveCopy), "saveCopy is too small");
+  xSemaphoreTake(saveLock, portMAX_DELAY);
+  memcpy(saveCopy, &_house, sizeof(Household));
+  saveSize = sizeof(Household);
+  saveQueued = true;
+  xSemaphoreGive(saveLock);
+  xTaskNotifyGive(saveTask);
   return true;
+}
+
+void Pet::saveNow() {
+  if (_dirty) save();
+  // Wait for the write, since a restart follows.
+  for (uint32_t start = millis(); (saveQueued || saveBusy) && millis() - start < 2000;) delay(5);
 }
