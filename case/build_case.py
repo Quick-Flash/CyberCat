@@ -1,7 +1,7 @@
 """
 DigiCat case generator (parametric) for the ESP32-2432S024R "CYD 2.4" board.
 
-    pip install manifold3d trimesh numpy
+    pip install "manifold3d<4" trimesh numpy
     python build_case.py            # writes the STL files into ./stl
 
 Coordinates: X = across the screen, Y = along the board (+Y = USB-C end, top),
@@ -15,6 +15,7 @@ Parts:
 """
 import math
 import os
+import sys
 
 import numpy as np
 from manifold3d import CrossSection, JoinType, Manifold
@@ -42,6 +43,21 @@ LIGHT_W, LIGHT_L = 14.0, 7.0
 
 RESET_HOLES = [(-16.5, -22.7), (-16.5, -27.2)]  # BOOT / RST buttons on the back
 
+# LCDWiki / Hosyond 2.4" ESP32-32E (E32R24P): python build_case.py e32r24p
+BOARD = sys.argv[1] if len(sys.argv) > 1 else "cyd24"
+if BOARD == "e32r24p":
+    POCKET_W = 44.2      # PCB 43 x 75 plus clearance
+    POCKET_L = 76.1
+    HOLE_DX = 35.0
+    HOLE_DY = 66.0
+    WIN_W = 40.0
+    WIN_L = 51.0
+    WIN_Y = -3.0         # top edge 22.5 mm above PCB centre, bottom edge 28.5 below
+    RESET_HOLES = []
+    LIGHT_W = 0          # no LED glow spot
+elif BOARD != "cyd24":
+    sys.exit(f"unknown board {BOARD!r}, use cyd24 or e32r24p")
+
 # ---------------------------------------------------------------------------
 # Case
 # ---------------------------------------------------------------------------
@@ -55,9 +71,8 @@ CORNER_R = 7.0
 EAR_H = 14.0             # ear height above the head
 EAR_BASE = 15.0          # ear width along the top edge
 TILT = 16.0              # screen leans back this many degrees
-PILOT_D = 1.7            # M2 self-tapping screws
+PILOT_D = 1.9            # M2 self-tapping screws
 CLEAR_D = 2.4
-CSK_D = 4.2
 TAIL_T = 8.0             # tail thickness
 TAIL_REACH = 62.0        # tail foot distance from the front edge, along the desk
 
@@ -168,7 +183,8 @@ def build_body():
                 .translate((0, WIN_Y, -0.001)))
     cuts.append(prism(win.translate((0, WIN_Y)), bevel - 0.01, FRONT + 0.5))
     # thin skin in front of the LED so it glows through
-    cuts.append(prism(rrect(LIGHT_W, LIGHT_L, 2.0, LIGHT_X, LIGHT_Y), 0.6, FRONT + 0.5))
+    if LIGHT_W:
+        cuts.append(prism(rrect(LIGHT_W, LIGHT_L, 2.0, LIGHT_X, LIGHT_Y), 0.6, FRONT + 0.5))
     # USB-C cable opening between the ears
     usb_z = PCB_BACK + 1.7
     slot = rrect(USB_W, USB_H, USB_H / 2 - 0.01)
@@ -197,7 +213,6 @@ def build_back():
     cuts = []
     for x, y in EAR_SCREWS + CHIN_SCREWS:
         cuts.append(cyl(CLEAR_D / 2, D - PLATE - 1, D + 1, x, y))
-        cuts.append(Manifold.cylinder(1.0, CLEAR_D / 2, CSK_D / 2, SEG).translate((x, y, D - 1.0 + 0.001)))
     for x, y in RESET_HOLES:
         cuts.append(cyl(1.0, D - PLATE - 1, D + 1, x, y))
     for y in tail_screw_ys():
@@ -275,7 +290,7 @@ def lay_flat(m, normal_down):
 
 
 def main():
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stl")
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stl", *([] if BOARD == "cyd24" else [BOARD]))
     os.makedirs(out, exist_ok=True)
     body, back, tail = build_body(), build_back(), build_tail()
     fit = body.trim_by_plane((0, 0, -1), -(FRONT + LCD_STACK + 0.6))
