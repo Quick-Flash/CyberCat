@@ -68,8 +68,8 @@ class Chunk : public NimBLECharacteristicCallbacks {
 };
 
 void rebuild(const Pet& pet) {
-  static char next[STATUS_CAPACITY];
-  const int length = buildStatus(pet, next, sizeof(next));
+  char* next = statusScratch;
+  const int length = buildStatus(pet, next, STATUS_CAPACITY);
   if (length < 0) return;
   portENTER_CRITICAL(&lock);
   memcpy(live, next, length);

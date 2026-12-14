@@ -5,6 +5,8 @@
 class Pet;
 
 constexpr size_t STATUS_CAPACITY = 2600;
+// Scratch for building status, shared by Wi-Fi and Bluetooth. Main loop only.
+extern char statusScratch[STATUS_CAPACITY];
 
 void beginLocalStatus(const Pet& pet);
 void updateLocalStatus(const Pet& pet);

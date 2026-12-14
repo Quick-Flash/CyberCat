@@ -9,6 +9,8 @@
 #include <Preferences.h>
 #include <esp_system.h>
 
+char statusScratch[STATUS_CAPACITY];
+
 namespace {
 WebServer server(80);
 bool started = false;
@@ -30,8 +32,8 @@ void limit() {
 }
 
 void status(const Pet& pet) {
-  static char payload[STATUS_CAPACITY];
-  const int length = buildStatus(pet, payload, sizeof(payload));
+  char* payload = statusScratch;
+  const int length = buildStatus(pet, payload, STATUS_CAPACITY);
   if (length < 0) {
     server.send(500, "application/json", "{\"error\":\"status too large\"}");
     return;
