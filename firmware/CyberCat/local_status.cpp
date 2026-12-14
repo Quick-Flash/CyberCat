@@ -24,6 +24,7 @@ volatile uint32_t overUntil = 0;  // written by the server task
 volatile bool goalPending = false;
 // Written by the server task and Bluetooth, taken by the main loop.
 uint32_t owedMinutes = 0;
+uint32_t goodReports = 0;
 constexpr uint32_t OWED_MAX_MINUTES = 24 * 60;
 constexpr uint32_t OVER_HOLD_MS = 120000;  // the phone refreshes every 15 s while over
 
@@ -33,9 +34,11 @@ void limit() {
     server.send(403, "text/plain", "Wrong pairing token");
     return;
   }
-  // goal=1: a good app reached its daily goal (sent once a day). owed=N: minutes spent over a
+  // goal=1: a good app reached its daily goal (sent once a day). good=1: a good app is open
+  // (sent every 15 s). owed=N: minutes spent over a
   // limit while the phone could not reach the cat. Otherwise over=0|1.
   if (server.arg("goal") == "1") goalPending = true;
+  else if (server.arg("good") == "1") __atomic_add_fetch(&goodReports, uint32_t(1), __ATOMIC_SEQ_CST);
   else if (server.hasArg("owed")) addOwedMinutes(server.arg("owed").toInt());
   else overUntil = server.arg("over") == "1" ? millis() + OVER_HOLD_MS : 0;
   server.send(204);
@@ -183,6 +186,10 @@ void addOwedMinutes(long minutes) {
 
 uint32_t takeOwedMinutes() {
   return min(__atomic_exchange_n(&owedMinutes, uint32_t(0), __ATOMIC_SEQ_CST), OWED_MAX_MINUTES);
+}
+
+uint32_t takeGoodAppReports() {
+  return __atomic_exchange_n(&goodReports, uint32_t(0), __ATOMIC_SEQ_CST);
 }
 
 bool takePhoneGoal() {

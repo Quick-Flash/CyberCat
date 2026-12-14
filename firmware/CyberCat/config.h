@@ -120,8 +120,14 @@ constexpr uint32_t PET_COOLDOWN_MS = 2000;
 constexpr uint32_t AGE_YOUNG_MIN = 7 * 24 * 60;
 constexpr uint32_t AGE_ADULT_MIN = 14 * 24 * 60;
 
-// Phone over a limit: every cat loses a point of love per this many minutes.
-constexpr uint32_t PHONE_MINUTES_PER_LOVE = 5;
+// Each minute the phone is over a limit, every cat loses this much love, food, and play
+// (food and play out of 1000).
+constexpr uint8_t SULK_LOVE = 1;
+constexpr int16_t SULK_FOOD = 5, SULK_FUN = 5;
+// After the phone is put down the cats hold a grudge for half the time it was over, up to
+// this long; each report of a good app in use takes GOOD_APP_GRUDGE_MS off it.
+constexpr uint32_t GRUDGE_MAX_MS = 15UL * 60 * 1000;
+constexpr uint32_t GOOD_APP_GRUDGE_MS = 30UL * 1000;
 
 // Save changes to flash at most this often, to spare it wear; purchases save on the spot.
 constexpr uint32_t SAVE_INTERVAL_MS = 5UL * 60 * 1000;

@@ -15,6 +15,7 @@ static bool phoneGoalMet() { return takePhoneGoal(); }
 static bool phoneAgitated() { return false; }
 static bool phoneGoalMet() { return false; }
 static uint32_t takeOwedMinutes() { return 0; }
+static uint32_t takeGoodAppReports() { return 0; }
 #endif
 
 // One cat as drawCatPose wants it.
@@ -649,17 +650,26 @@ void Ui::update() {
   }
 
   // Every cat sulks while the phone stays over its limit, a minute at a time, and makes up
-  // for minutes the phone spent over a limit while it could not reach the cat.
+  // for minutes the phone spent over a limit while it could not reach the cat. Afterwards they
+  // hold a grudge for half as long, which time in a good app wears down.
   if (phoneAgitated()) {
-    if (!_phoneSince) _phoneSince = now;
+    if (!_phoneSince) _phoneSince = _overSince = now;
     else if (now - _phoneSince >= 60000) {
       _phoneSince += 60000;
       _pet.phoneSulk(1);
     }
-  } else {
+  } else if (_phoneSince) {
+    holdGrudge((now - _overSince) / 2, now);
     _phoneSince = 0;
   }
-  if (const uint32_t owed = takeOwedMinutes()) _pet.phoneSulk(owed);
+  if (const uint32_t owed = takeOwedMinutes()) {
+    _pet.phoneSulk(owed);
+    holdGrudge(owed * 30000, now);
+  }
+  if (const uint32_t good = takeGoodAppReports()) {
+    if (_grudgeUntil) _grudgeUntil = int32_t(_grudgeUntil - now) > int32_t(good * GOOD_APP_GRUDGE_MS) ? _grudgeUntil - good * GOOD_APP_GRUDGE_MS : now;
+  }
+  if (_grudgeUntil && int32_t(_grudgeUntil - now) <= 0) _grudgeUntil = 0;
 
   if (_mode == Mode::Play) {
     if (_percentMeter >= 0 && int32_t(now - _percentUntil) >= 0) {
@@ -671,6 +681,7 @@ void Ui::update() {
     if (phoneGoalMet()) {
       _pet.cheer(GOAL_LOVE);
       _proudUntil = now + PROUD_MS;
+      _grudgeUntil = 0;  // a met goal is forgiven
     }
     if (_proudUntil && int32_t(_proudUntil - now) <= 0) _proudUntil = 0;
     if (_pet.revision() != _seenRevision) {
@@ -2289,7 +2300,7 @@ void Ui::renderStage() {
     case Mood::Sleeping: break;
   }
   // Phone over an app limit: the cat sulks until you put it down.
-  if (!asleep && phoneAgitated()) {
+  if (!asleep && sulking()) {
     pose.eyes = CatPose::Eyes::Sad;
     pose.mouth = CatPose::Mouth::Frown;
     pose.blush = false;
@@ -2411,7 +2422,7 @@ void Ui::renderStage() {
       companion.mouth = pose.mouth;
       companion.look = -pose.look;
     }
-    if (!otherAsleep && phoneAgitated()) {
+    if (!otherAsleep && sulking()) {
       companion.eyes = CatPose::Eyes::Sad;
       companion.mouth = CatPose::Mouth::Frown;
     }
@@ -2596,8 +2607,15 @@ void Ui::drawRoomHud(uint32_t now) const {
   const bool resting = needsBreak(_pet.selected(), now);
   const uint32_t angryUntil = _interactions[_pet.selected()].angryUntil;
   const bool angry = resting && angryUntil && int32_t(angryUntil - now) > 0;
-  const bool phone = phoneAgitated() && !_pet.sleeping(_pet.selected());
+  const bool phone = sulking() && !_pet.sleeping(_pet.selected());
   const bool proud = _proudUntil && !phone && !_pet.sleeping(_pet.selected());
+  char grudge[20];
+  if (phone && !phoneAgitated()) {
+    const uint32_t left = (_grudgeUntil - now + 999) / 1000;
+    snprintf(grudge, sizeof(grudge), "Sulking %lu:%02lu", (unsigned long)(left / 60), (unsigned long)(left % 60));
+  } else {
+    strlcpy(grudge, "Too much phone", sizeof(grudge));
+  }
   if (resting || justDone || wish != Wish::None || phone || proud) {
     _stage.fillRoundRect(123, HUD_H + 1, 113, 20, 6, resting ? rgb(248, 213, 218) : pal::paper);
     _stage.setTextColor(pal::ink);
@@ -2606,7 +2624,7 @@ void Ui::drawRoomHud(uint32_t now) const {
       snprintf(visit, sizeof(visit), "Visit %s", _pet.name(_visitTarget[_pet.selected()]));
       _stage.setFont(&fonts::Font0);
     }
-    _stage.drawString(angry ? "Angry" : phone ? "Too much phone" : proud ? "Proud of you" : resting ? "Needs a break" : justDone ? "Wish fulfilled" :
+    _stage.drawString(angry ? "Angry" : phone ? grudge : proud ? "Proud of you" : resting ? "Needs a break" : justDone ? "Wish fulfilled" :
                       wish == Wish::Visit ? visit : WISH_LABELS[static_cast<uint8_t>(wish)], 179, HUD_H + 11);
     _stage.setFont(&fonts::Font2);
   }
@@ -2949,13 +2967,22 @@ void Ui::settlePlayReward(uint8_t score) {
   if (score >= 3 && _pet.play() == Reaction::Play) react(Reaction::Purr);
 }
 
-void Ui::drawGames() {
+void Ui::drawGames(bool refused) {
   _lcd.fillScreen(BG);
-  _lcd.fillRect(0, 0, W, HEADER_H, HEADER_BG);
-  _lcd.setFont(&fonts::FreeSansBold12pt7b);
+  _lcd.fillRect(0, 0, W, HEADER_H, refused ? rgb(153, 63, 82) : HEADER_BG);
+  if (refused) _lcd.setFont(&fonts::Font2);
+  else _lcd.setFont(&fonts::FreeSansBold12pt7b);
   _lcd.setTextDatum(textdatum_t::middle_center);
   _lcd.setTextColor(pal::white);
-  _lcd.drawString("Games", W / 2, HEADER_H / 2);
+  char title[40];
+  if (refused && !phoneAgitated()) {
+    const uint32_t left = (_grudgeUntil - millis() + 999) / 1000;
+    snprintf(title, sizeof(title), "Sulking, won't play for %lu:%02lu", (unsigned long)(left / 60), (unsigned long)(left % 60));
+  } else {
+    strlcpy(title, refused ? "Sulking: too much phone" : "Games", sizeof(title));
+  }
+  _lcd.drawString(title, W / 2, HEADER_H / 2);
+  _lcd.setFont(&fonts::FreeSansBold12pt7b);
   constexpr const char* games[] = {"Bug Hunt", "Fish Catch", "Mouse Maze", "Toy Tidy", "Yarn Rally", "Treat Team"};
   constexpr const char* instructions[] = {"Tap bugs to pounce", "Catch fish. Dodge boots.", "Chase the mouse", "Push toys onto mats", "Take turns batting the yarn", "Swap lanes to match treats"};
   for (int i = 0; i < GAME_COUNT; ++i) {
@@ -4243,6 +4270,7 @@ void Ui::updateLaser(uint32_t now, bool asleep) {
     startBreak(_laserX, now);
     return;
   }
+  if (_laserMood == LaserMood::Watch && sulking()) _laserMood = LaserMood::Ignore;
   if (_laserMood == LaserMood::Watch && now - _laserHeldAt >= 360) {
     const int interest = (_laserSpeed < 145 ? 49 : 18) + _pet.affection() / 3 + (_tool == Tool::Feather ? 13 : 0);
     _laserMood = random(100) < interest ? LaserMood::Stalk : LaserMood::Ignore;
@@ -4313,6 +4341,15 @@ void Ui::goToPerch() {
   _laserNearAt = 0;
 }
 
+bool Ui::sulking() const { return phoneAgitated() || _grudgeUntil; }
+
+void Ui::holdGrudge(uint32_t ms, uint32_t now) {
+  ms = min(ms, GRUDGE_MAX_MS);
+  if (!ms) return;
+  const uint32_t until = now + ms;
+  if (!_grudgeUntil || int32_t(until - _grudgeUntil) > 0) _grudgeUntil = until;
+}
+
 bool Ui::needsBreak(uint8_t cat, uint32_t now) const {
   const uint32_t until = _interactions[cat].breakUntil;
   return until && int32_t(until - now) > 0;
@@ -4341,6 +4378,7 @@ void Ui::startBreak(int x, uint32_t now) {
 
 bool Ui::allowInteraction(int x, bool toy) {
   const uint32_t now = millis();
+  if (sulking()) return false;  // a sulking cat turns away from pets and toys
   const uint8_t cat = _pet.selected();
   Interaction& state = _interactions[cat];
   if (needsBreak(cat, now)) {
@@ -4642,7 +4680,8 @@ void Ui::pressMenu(int x, int y) {
       const int row = (y - GAME_ROW_Y) / GAME_ROW_GAP;
       constexpr Mode games[] = {Mode::BugHunt, Mode::FishCatch, Mode::Maze, Mode::ToyPuzzle, Mode::YarnRally, Mode::TreatTeam};
       if (row < GAME_COUNT && (row < 4 || _pet.hasCompanion())) {
-        startGame(games[row], millis());
+        if (sulking()) drawGames(true);  // won't play while sulking
+        else startGame(games[row], millis());
       }
       return;
     }

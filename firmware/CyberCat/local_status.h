@@ -22,6 +22,8 @@ bool phoneOverLimit();
 void addOwedMinutes(long minutes);
 // Takes the minutes collected so far, at most a day's worth.
 uint32_t takeOwedMinutes();
+// Reports of a good app in use since the last call.
+uint32_t takeGoodAppReports();
 // True once after the phone reports a good app's daily goal met.
 bool takePhoneGoal();
 

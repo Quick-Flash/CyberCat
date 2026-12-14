@@ -791,7 +791,7 @@ fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
     let has_limits = move || limits.with(|l| l.apps.iter().any(|app| !app.goal));
     view! {
         text(class="title") {"Apps"}
-        text(class="connection") {"Too long in a limited app and your cat sulks. Time in a good app, like reading or learning, makes it happier."}
+        text(class="connection") {"Over a limit, or in a limited app at bedtime, and every cat sulks: each minute costs love, food, and play, and they won't be petted, chase toys, or play games. Afterwards they keep sulking for half as long, up to 15 minutes. Time in a good app, like reading or learning, wears that down and makes them happier."}
         if move ||token.with(Option::is_none) {
             text(class="callout") {"Your cat can't hear about apps yet. Set it up once from Settings → Set up a CyberCat."}
         }

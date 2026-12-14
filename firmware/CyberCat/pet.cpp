@@ -236,12 +236,11 @@ void Pet::annoy(uint8_t loveLoss) {
 }
 
 void Pet::phoneSulk(uint32_t minutes) {
-  _sulkMinutes += minutes;
-  const uint32_t loss = _sulkMinutes / PHONE_MINUTES_PER_LOVE;
-  _sulkMinutes %= PHONE_MINUTES_PER_LOVE;
-  if (!loss) return;
-  for (uint8_t cat = 0; cat < _house.count; ++cat) {
-    _house.affection[cat] = uint8_t(max<int32_t>(0, int32_t(_house.affection[cat]) - int32_t(min<uint32_t>(loss, 100))));
+  minutes = min<uint32_t>(minutes, 24 * 60);
+  for (uint8_t i = 0; i < _house.count; ++i) {
+    _house.affection[i] = uint8_t(max<int32_t>(0, int32_t(_house.affection[i]) - int32_t(min<uint32_t>(minutes * SULK_LOVE, 100))));
+    addCare(_house.cats[i].stats.food, -int(min<uint32_t>(minutes * SULK_FOOD, 1000)));
+    addCare(_house.cats[i].stats.fun, -int(min<uint32_t>(minutes * SULK_FUN, 1000)));
   }
   changed();
 }

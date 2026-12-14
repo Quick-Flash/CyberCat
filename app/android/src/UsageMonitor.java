@@ -133,6 +133,9 @@ public class UsageMonitor extends Service {
             String reason = overReason(prefs, limits, daily, active, sessionStart, now);
             remind(active, reason, now);
             reportToCat(reason != null, now);
+            // A good app in use wears down the cats' grudge; nothing to bank if the cat is away.
+            JSONObject good = limits.optJSONObject(active);
+            if (good != null && good.has("goal")) new Thread(() -> postToCat(this, "good=1"), "cat-good-report").start();
             checkGoals(prefs, limits, daily);
             android.util.Log.d("CyberCatUsage", "active=" + active + " sessionMs=" + (now - sessionStart) + " dailyMs=" + daily.optLong(active));
             prefs.edit().putLong("day", day).putLong("cursor", now)

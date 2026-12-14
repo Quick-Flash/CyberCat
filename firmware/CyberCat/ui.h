@@ -57,7 +57,7 @@ class Ui {
   void drawRooms();
   int roomEntries(int8_t* entries) const;
   int residentKitten(uint8_t room) const;
-  void drawGames();
+  void drawGames(bool refused = false);
   void startGame(Mode game, uint32_t now);
   void drawFishCatch(uint32_t now);
   void drawYarnRally(uint32_t now);
@@ -172,7 +172,10 @@ class Ui {
   uint8_t  _testTab = 0, _testOther = 0;
 #endif
   uint32_t _seenRevision = 0;
-  uint32_t _phoneSince = 0;
+  uint32_t _phoneSince = 0, _overSince = 0;
+  uint32_t _grudgeUntil = 0;  // cats keep sulking after the phone is put down
+  bool sulking() const;
+  void holdGrudge(uint32_t ms, uint32_t now);
   uint32_t _proudUntil = 0;  // a good app's goal was met on the phone
   static constexpr uint32_t PROUD_MS = 2 * 60 * 1000UL;
   static constexpr uint8_t GOAL_LOVE = 15;
