@@ -26,11 +26,12 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
-// Blocking Bluetooth LE access to CyberCat's read-only status. Call off the main thread.
+// Blocking Bluetooth LE access to CyberCat's status; each visit also sets its clock. Call off the main thread.
 final class Ble {
     static final UUID SERVICE = UUID.fromString("6f1c0001-5a3e-4c7b-9a51-3c1f0e7ad0c1");
     static final UUID CHUNK = UUID.fromString("6f1c0002-5a3e-4c7b-9a51-3c1f0e7ad0c1");
     static final UUID CURSOR = UUID.fromString("6f1c0003-5a3e-4c7b-9a51-3c1f0e7ad0c1");
+    static final UUID CLOCK = UUID.fromString("6f1c0005-5a3e-4c7b-9a51-3c1f0e7ad0c1");
     static final int CHUNK_SIZE = 480;
     static final int MAX_STATUS = 4096;
 
@@ -110,6 +111,15 @@ final class Ble {
             if (service == null) throw new Exception("Not a CyberCat");
             BluetoothGattCharacteristic cursor = service.getCharacteristic(CURSOR);
             BluetoothGattCharacteristic chunk = service.getCharacteristic(CHUNK);
+            // Give the board the time; it keeps the clock running after the phone leaves.
+            // Boards without the clock characteristic (older firmware) are left alone.
+            BluetoothGattCharacteristic clock = service.getCharacteristic(CLOCK);
+            if (clock != null) {
+                long seconds = System.currentTimeMillis() / 1000;
+                clock.setValue(new byte[]{(byte) seconds, (byte) (seconds >> 8), (byte) (seconds >> 16), (byte) (seconds >> 24)});
+                clock.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                if (gatt.writeCharacteristic(clock)) next(events, deadline);
+            }
             ByteArrayOutputStream data = new ByteArrayOutputStream();
             while (true) {
                 int offset = data.size();

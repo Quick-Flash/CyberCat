@@ -47,8 +47,8 @@ void portrait(const Pet& pet) {
     server.send(404, "text/plain", "Unknown cat");
     return;
   }
-  // Strips of 32 rows: beside Bluetooth there is no single 18 KB block free.
-  constexpr int width = 96, height = 96, strip = 32;
+  // 8-row strips (1.5 KB): beside Bluetooth and Wi-Fi only small blocks are left.
+  constexpr int width = 96, height = 96, strip = 8;
   LGFX_Sprite sprite;
   sprite.setColorDepth(16);
   if (!sprite.createSprite(width, strip)) {
