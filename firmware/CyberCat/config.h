@@ -112,6 +112,8 @@ constexpr int16_t PLAY_FUN     = 200;
 constexpr int16_t PLAY_ENERGY  = 120;
 constexpr int16_t PLAY_FOOD    = 60;
 constexpr int16_t PET_FUN      = 50;
+constexpr int16_t TOY_FUN      = 40;   // per pounce at the laser or feather
+constexpr int16_t TOY_ENERGY   = 8;
 constexpr uint32_t PET_COOLDOWN_MS = 2000;
 
 // Growth uses elapsed minutes when Wi-Fi time is available.

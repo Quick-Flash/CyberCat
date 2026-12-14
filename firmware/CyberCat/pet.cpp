@@ -209,6 +209,12 @@ void Pet::annoy(uint8_t loveLoss) {
   save();
 }
 
+void Pet::toyPlay() {
+  addCare(active().stats.fun, TOY_FUN);
+  addCare(active().stats.energy, -TOY_ENERGY);
+  changed(true);
+}
+
 void Pet::cheer(uint8_t loveGain) {
   auto& love = _house.affection[_house.selected];
   love = min(100, int(love) + loveGain);

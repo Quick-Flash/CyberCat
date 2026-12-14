@@ -114,6 +114,7 @@ class Pet {
   uint8_t affection(uint8_t cat) const { return _house.affection[cat]; }
   void annoy(uint8_t loveLoss = 2);
   void cheer(uint8_t loveGain);
+  void toyPlay();  // a pounce at the laser or feather
   Social meet(uint8_t other, uint8_t roll) const;
   void finishVisit(uint8_t other, Social action);
   int8_t bond(uint8_t a, uint8_t b) const { return _house.bonds[a][b]; }
@@ -207,7 +208,7 @@ class Pet {
   struct LegacyV9 : HouseholdData<MAX_CATS, 8> {
     uint8_t mothers[MAX_CATS]{}, fathers[MAX_CATS]{};
     uint8_t roomColors[MAX_CATS]{};
-    uint8_t careDrain = 4, careGain = 3;  // 100% drain is the tuned default
+    uint8_t careDrain = 2, careGain = 3;  // 50% drain is the default
   };
   struct LegacyV10 : LegacyV9 {
     uint8_t extraOwned[MAX_CATS]{}, extraPlaced[MAX_CATS]{};

@@ -131,6 +131,7 @@ class Ui {
   // toy: the feather and laser, which steer the cat around; they tire it far more slowly than
   // petting or brushing, and never anger it.
   bool allowInteraction(int x, bool toy = false);
+  static constexpr int TOY_BOTHER_DISTANCE = 48;  // px from the cat
   bool needsBreak(uint8_t cat, uint32_t now) const;
   void startBreak(int x, uint32_t now);
   void updateBall(uint32_t now, uint32_t elapsed);

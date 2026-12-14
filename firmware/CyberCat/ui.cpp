@@ -2113,7 +2113,10 @@ void Ui::renderStage() {
     _catX = laserPounce().from + (laserPounce().to - laserPounce().from) * roomPounce.travel;
     if (progress >= 1) {
       laserPounce().duration = 0;
-      if (_tool == Tool::Feather && !annoyed) fulfillWish(Wish::Play);
+      if (!annoyed) {
+        _pet.toyPlay();  // every pounce is play, with the laser or the feather
+        if (_tool == Tool::Feather) fulfillWish(Wish::Play);
+      }
       _laserLandedAt = now;
       _walkStart = _catX;
       _walkTarget = lroundf(_catX);
@@ -4110,7 +4113,9 @@ void Ui::updateLaser(uint32_t now, bool asleep) {
     const int direction = abs(dx) >= 8 ? (dx > 0 ? 1 : -1) : 0;
     const bool feint = direction != 0 && _laserMotionDirection == -direction && speed > 125;
     if (direction != 0) _laserMotionDirection = direction;
-    if (speed > 235 || feint) _laserAgitation += (feint ? 1.7f : 1.0f) * (_tool == Tool::Feather ? 0.52f : 1.0f);
+    // Only teasing close to the cat bothers it; far away it just ignores the toy.
+    const bool close = fabsf(_laserX - _catX) < TOY_BOTHER_DISTANCE;
+    if (close && (speed > 235 || feint)) _laserAgitation += (feint ? 1.7f : 1.0f) * (_tool == Tool::Feather ? 0.52f : 1.0f);
     else _laserAgitation = max(0.0f, _laserAgitation - 0.35f);
     _laserSampleX = _laserX;
     _laserSampleY = _laserY;
@@ -4254,7 +4259,9 @@ void Ui::useTool(int x, int y, bool first) {
     case Tool::Hands: break;
     case Tool::Laser:
     case Tool::Feather:
-      if (allowInteraction(x, true)) aimLaser(x, y);
+      // Steering the toy around the room is play; only jabbing it at the cat wears its patience.
+      if (abs(x - lroundf(_catX)) < TOY_BOTHER_DISTANCE ? allowInteraction(x, true) : !needsBreak(_pet.selected(), millis()))
+        aimLaser(x, y);
       break;
     case Tool::Brush: {
       if (needsBreak(_pet.selected(), millis())) {

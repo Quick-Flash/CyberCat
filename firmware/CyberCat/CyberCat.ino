@@ -60,12 +60,17 @@ static int loadSavedWiFi(SavedWiFi (&list)[WIFI_SLOTS]) {
   return count;
 }
 
-// Joins the strongest saved network in range. Blocks for a scan, a few seconds.
-static void connectSavedWiFi() {
+// Joins the last network straight away, or with scan the strongest saved one in range (blocks
+// a few seconds, so only when offline).
+static void connectSavedWiFi(bool scan = false) {
   SavedWiFi list[WIFI_SLOTS]{};
   const int count = loadSavedWiFi(list);
   if (!count) {
     WiFi.begin();  // the ESP32's own station configuration, from before CyberCat saved networks
+    return;
+  }
+  if (!scan || count == 1) {
+    WiFi.begin(list[0].ssid, list[0].password);
     return;
   }
   const int found = WiFi.scanNetworks();
@@ -197,7 +202,7 @@ static void updateNetworkClock() {
   else if (!offlineSince) offlineSince = millis();
   else if (millis() - offlineSince >= 120000) {
     offlineSince = millis();
-    connectSavedWiFi();
+    connectSavedWiFi(true);
   }
   wasConnected = connected;
 }

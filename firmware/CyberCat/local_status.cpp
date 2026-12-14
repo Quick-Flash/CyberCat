@@ -49,8 +49,9 @@ void portrait(const Pet& pet) {
     server.send(404, "text/plain", "Unknown cat");
     return;
   }
-  // 8-row strips (1.5 KB): beside Bluetooth and Wi-Fi only small blocks are left.
-  constexpr int width = 96, height = 96, strip = 8;
+  // 24-row strips (4.6 KB): small enough beside Bluetooth and Wi-Fi; each strip redraws the cat,
+  // and the main loop waits meanwhile, so fewer strips mean a shorter stall on screen.
+  constexpr int width = 96, height = 96, strip = 24;
   LGFX_Sprite sprite;
   sprite.setColorDepth(16);
   if (!sprite.createSprite(width, strip)) {
@@ -63,26 +64,22 @@ void portrait(const Pet& pet) {
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/octet-stream", "");
   WiFiClient client = server.client();
-  uint8_t row[width * 2];
   for (int top = 0; top < height; top += strip) {
     sprite.fillSprite(pal::paper);
     renderCatPortrait(sprite, pet, cat, top);
-    for (int y = 0; y < strip; ++y) {
-      for (int x = 0; x < width; ++x) {
-        const uint16_t pixel = sprite.readPixel(x, y);
-        row[2 * x] = pixel;
-        row[2 * x + 1] = pixel >> 8;
-      }
-      // With little free memory the socket takes part of a row at a time.
-      size_t sent = 0;
-      for (uint32_t start = millis(); sent < sizeof(row) && millis() - start < 2000;) {
-        const size_t wrote = client.write(row + sent, sizeof(row) - sent);
-        if (!client.connected()) return;
-        if (wrote) sent += wrote;
-        else delay(2);
-      }
-      if (sent < sizeof(row)) return;
+    // The sprite holds RGB565 high byte first; the app reads low byte first. Swap in place, then
+    // send it a full TCP segment at a time: 192-byte writes crawl, whole strips choke the socket.
+    uint8_t* bytes = static_cast<uint8_t*>(sprite.getBuffer());
+    const size_t length = width * strip * 2;
+    for (size_t i = 0; i < length; i += 2) std::swap(bytes[i], bytes[i + 1]);
+    size_t sent = 0;
+    for (uint32_t start = millis(); sent < length && millis() - start < 3000;) {
+      const size_t wrote = client.write(bytes + sent, min(length - sent, size_t(1436)));  // one TCP segment
+      if (!client.connected()) return;
+      if (wrote) sent += wrote;
+      else delay(1);
     }
+    if (sent < length) return;
   }
 }
 }  // namespace
