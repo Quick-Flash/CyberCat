@@ -17,12 +17,12 @@ class Ui {
   void logIdleStatus() const;
 
  private:
-  enum class Mode : uint8_t { Play, BugHunt, Options, Shop, Name, Rooms, Items, Stats, ConfirmReset, Invite, Games, FishCatch, Maze, ToyPuzzle, YarnRally, TreatTeam, Care, Paint, PlaceDecor, Profile, Clinic, InviteGuest, Shelter, Rehome, ConfirmRehome, Backlight, Test };
+  enum class Mode : uint8_t { Play, BugHunt, Options, Shop, Name, Rooms, Items, Stats, ConfirmReset, Invite, Games, FishCatch, Maze, ToyPuzzle, YarnRally, TreatTeam, Care, Paint, PlaceDecor, Profile, Clinic, InviteGuest, Shelter, Rehome, ConfirmRehome, Backlight, Test, AppDownload };
   enum class Hit : int8_t { None = -1, Feed, PlayBtn, Sleep, Cat, OtherCat, Header, Yes, No,
-                            Options, WiFi, Calibrate, Reset, Shop, Rooms, Items, Perch, Back, Stats, Post, Care, Light, Shade, Backlight, ClockFormat, Test };
+                            Options, WiFi, Calibrate, Reset, Shop, Rooms, Items, Perch, Back, Stats, Post, Care, Light, Shade, Backlight, ClockFormat, Test, AppDownload };
   enum class LaserMood : uint8_t { Watch, Stalk, Ignore, Annoyed };
   enum class Tool : uint8_t { Hands, Brush, Laser, Feather, Ball };
-  enum class Wish : uint8_t { None, Brush, Play, Perch, Nap, Pet, Visit, Bright, Dark };
+  enum class Wish : uint8_t { None, Brush, Play, Perch, Nap, Pet, Visit, Bright, Dark, Ball, Clothes, Feather, Laser, PlayWithCat, RemoveClothes, Bandana, Bow, Scarf, Bell, Vest, Cap };
   enum class ShopTab : uint8_t { Toys, Furniture, Clothes, Services };
 
   void redrawAll();
@@ -38,6 +38,7 @@ class Ui {
   void drawCatName(uint8_t cat) const;
   void drawRoomNames() const;
   void trackFeedback(uint32_t now);
+  void drawAppDownload();
   void drawOptions(const char* message = nullptr);
 #if CYBERCAT_TEST_BUILD
   void drawTest(const char* message = nullptr);
@@ -146,7 +147,9 @@ class Ui {
   void updateBall(uint32_t now, uint32_t elapsed);
   void drawRoomBall(uint32_t now, int catX, int catFloor, const CatPose& pose) const;
   void updateWish(uint32_t now);
+  static Wish outfitWish(Outfit outfit);
   void fulfillWish(Wish wish);
+  void fulfillPlayWithCat(uint8_t other);
   void updateSocial(uint32_t now, bool busy);
   void stopSocial(uint32_t now);
 
@@ -350,6 +353,7 @@ class Ui {
   bool     _laserHeld = false;
   int      _laserX = 0;
   int      _laserY = 0;
+  bool _laserPlayCredited = false;
   uint32_t _laserHeldAt = 0;
   uint32_t _laserNearAt = 0;
   uint32_t _laserLandedAt = 0;

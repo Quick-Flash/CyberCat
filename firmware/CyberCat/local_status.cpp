@@ -102,11 +102,10 @@ void beginLocalStatus(const Pet& pet) {
   const String hostname = String("cybercat-") + boardId();
   if (MDNS.begin(hostname)) MDNS.addService("http", "tcp", 80);
   currentPet = &pet;
-  server.on("/status", HTTP_GET, [] { status(*currentPet); });
-  server.on("/limit", HTTP_POST, limit);
-  server.onNotFound([] { portrait(*currentPet); });
-  server.begin();
   if (!serverLock) {
+    server.on("/status", HTTP_GET, [] { status(*currentPet); });
+    server.on("/limit", HTTP_POST, limit);
+    server.onNotFound([] { portrait(*currentPet); });
     serverLock = xSemaphoreCreateMutex();
     xTaskCreatePinnedToCore([](void*) {
       for (;;) {
@@ -117,7 +116,10 @@ void beginLocalStatus(const Pet& pet) {
       }
     }, "http", 6144, nullptr, 1, nullptr, 0);
   }
+  xSemaphoreTake(serverLock, portMAX_DELAY);
+  server.begin();
   started = true;
+  xSemaphoreGive(serverLock);
   Serial.printf("[local-status] http://%s/status\n", WiFi.localIP().toString().c_str());
 }
 

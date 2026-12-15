@@ -13,6 +13,7 @@
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include <esp_wifi.h>
+#include <atomic>
 #include <sys/time.h>
 #include "config.h"
 #include "display.h"
@@ -136,50 +137,83 @@ static void setupWiFi(bool configure) {
   lcd.setTextColor(pal::white);
   lcd.drawString("Cancel", lcd.width() / 2, cancelY + 24);
 
+  wifi_config_t previous{};
+  const bool havePrevious = esp_wifi_get_config(WIFI_IF_STA, &previous) == ESP_OK;
+  WiFi.setAutoReconnect(false);
+
   WiFiManager portal;
   portal.setDebugOutput(false);
   portal.setConfigPortalBlocking(false);
-  // Leave the portal as soon as details are saved; a slow first connect is retried below.
   portal.setSaveConnectTimeout(20);
-  portal.setBreakAfterConfig(true);
-  portal.setConnectTimeout(20);
+  portal.setDisableConfigPortal(false);
+
+  static std::atomic<uint8_t> disconnectReason{0};
+  const auto disconnectEvent = WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    disconnectReason.store(info.wifi_sta_disconnected.reason);
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  String ssid;
+  bool submitted = false;
+  bool connected = false;
+  bool confirmed = false;
+  const char* result = "waiting";
+  portal.setPreSaveConfigCallback([&] {
+    disconnectReason.store(0);
+    ssid = portal.server->arg("s");
+    submitted = true;
+    result = "waiting";
+  });
+  portal.setWebServerCallback([&] {
+    portal.server->on("/wifi-result", HTTP_GET, [&] {
+      portal.server->sendHeader("Cache-Control", "no-store");
+      portal.server->send(200, "text/plain", result);
+      confirmed = connected;
+    });
 #ifdef CYBERCAT_LOCAL_STATUS
-  // The app reads this while on the setup hotspot: being there is the pairing step.
-  portal.setWebServerCallback([&portal] {
     portal.server->on("/pair", HTTP_GET, [&portal] {
       char body[80];
       snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"token\":\"%s\"}", boardId(), pairingToken());
       portal.server->sendHeader("Cache-Control", "no-store");
       portal.server->send(200, "application/json", body);
     });
-  });
 #endif
-  Serial.printf("[wifi] setup portal, heap %u free, %u largest\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+  });
+
   portal.startConfigPortal(SETUP_WIFI_SSID, SETUP_WIFI_PASSWORD);
-  bool released = false, saved = false;
-  const uint32_t started = millis();
-  while (portal.getConfigPortalActive() && millis() - started < 180000) {
+  bool released = false;
+  uint32_t activityAt = millis();
+  while (portal.getConfigPortalActive() && millis() - activityAt < (connected ? 8000u : 180000u)) {
     int32_t x, y;
     if (!lcd.getTouch(&x, &y)) released = true;
-    else if (released && x >= 14 && x < lcd.width() - 14 && y >= cancelY && y < cancelY + 48) break;
-    if (portal.process()) {
-      saved = true;
-      break;
+    else if (!connected && released && x >= 14 && x < lcd.width() - 14 && y >= cancelY && y < cancelY + 48) break;
+    const bool joined = portal.process();
+    if (confirmed) break;
+    if (submitted) {
+      submitted = false;
+      connected = joined;
+      activityAt = millis();
+      const uint8_t reason = disconnectReason.load();
+      const bool authFailed = reason == WIFI_REASON_AUTH_FAIL || reason == WIFI_REASON_AUTH_EXPIRE ||
+          reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_HANDSHAKE_TIMEOUT;
+      result = joined ? "connected" : ssid.length() && authFailed ? "wrong-password" : "failed";
+      lcd.fillRect(0, 205, lcd.width(), 43, pal::paper);
+      lcd.setTextColor(joined ? pal::ink : pal::red);
+      lcd.drawString(joined ? "Wi-Fi connected" :
+          strcmp(result, "wrong-password") == 0 ? "Incorrect Wi-Fi password" : "Could not join Wi-Fi",
+          lcd.width() / 2, 216);
+      lcd.drawString(ssid, lcd.width() / 2, 236);
+      if (joined) {
+        saveConnectedWiFi();
+      } else {
+        WiFi.disconnect();
+        if (havePrevious) esp_wifi_set_config(WIFI_IF_STA, &previous);
+      }
     }
     delay(10);
   }
+  WiFi.removeEvent(disconnectEvent);
   if (portal.getConfigPortalActive()) portal.stopConfigPortal();
-  if (saved && WiFi.status() != WL_CONNECTED) {
-    lcd.fillScreen(pal::paper);
-    lcd.setTextColor(pal::ink);
-    lcd.drawString("Connecting to Wi-Fi...", lcd.width() / 2, 150);
-    WiFi.mode(WIFI_STA);
-    WiFi.begin();  // the details just saved
-    const uint32_t waitStart = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 20000) delay(100);
-  }
-  if (WiFi.status() == WL_CONNECTED) saveConnectedWiFi();
-  else connectSavedWiFi();
+  WiFi.setAutoReconnect(true);
+  if (WiFi.status() != WL_CONNECTED) connectSavedWiFi();
 }
 
 static void updateNetworkClock() {
@@ -209,16 +243,15 @@ static void updateNetworkClock() {
 
 static void configureWiFi() {
 #ifdef CYBERCAT_LOCAL_STATUS
-  // The setup page needs port 80 and more memory than is left beside Bluetooth. Free both, and
-  // restart afterwards so everything comes back on the new network.
+  // Free port 80 and Bluetooth memory while the setup portal runs.
   endLocalStatus();
   endBleStatus();
-  setupWiFi(true);
-  pet.saveNow();
-  ESP.restart();
-#else
+#endif
   setupWiFi(true);
   if (WiFi.status() == WL_CONNECTED) configTzTime(ROOM_TIMEZONE, "pool.ntp.org", "time.nist.gov");
+#ifdef CYBERCAT_LOCAL_STATUS
+  beginLocalStatus(pet);
+  beginBleStatus(pet);
 #endif
 }
 

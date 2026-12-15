@@ -120,7 +120,16 @@ public class CompanionActivity extends ZguiActivity {
                         String token = pair.getString("token");
                         String body = "s=" + java.net.URLEncoder.encode(ssid, "UTF-8")
                                 + "&p=" + java.net.URLEncoder.encode(password, "UTF-8");
+                        String resultUrl = "http://192.168.4.1/wifi-result";
+                        fetch(network, resultUrl, null);
                         fetch(network, "http://192.168.4.1/wifisave", body);
+                        String result = fetch(network, resultUrl, null);
+                        if ("wrong-password".equals(result)) {
+                            throw new Exception("Incorrect password for " + ssid + ". Enter it again.");
+                        }
+                        if (!"connected".equals(result)) {
+                            throw new Exception("CyberCat could not join " + ssid + ".");
+                        }
                         outcome = "paired:" + deviceId + "#" + token;
                     } catch (Exception failure) {
                         android.util.Log.w("CyberCatSetup", "setup failed", failure);
@@ -144,7 +153,7 @@ public class CompanionActivity extends ZguiActivity {
         java.net.HttpURLConnection http = (java.net.HttpURLConnection) network.openConnection(new java.net.URL(url));
         try {
             http.setConnectTimeout(5000);
-            http.setReadTimeout(10000);
+            http.setReadTimeout(url.endsWith("/wifi-result") ? 30000 : 10000);
             if (form != null) {
                 http.setRequestMethod("POST");
                 http.setDoOutput(true);

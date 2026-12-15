@@ -53,18 +53,20 @@ constexpr int OPTIONS_X = 180;
 constexpr float HEADER_CLOCK_SCALE = 0.48f;
 constexpr int NAME_TAG_H = 11;
 constexpr int NAME_TAG_PADDING = 8;
-constexpr int WIFI_ROW_Y = 38;
-constexpr int CALIBRATE_ROW_Y = 71;
-constexpr int BACKLIGHT_ROW_Y = 104;
-constexpr int CLOCK_FORMAT_ROW_Y = 137;
-constexpr int CARE_ROW_Y = 170;
+constexpr int APP_ROW_Y = 36;
+constexpr int WIFI_ROW_Y = 67;
+constexpr int CALIBRATE_ROW_Y = 98;
+constexpr int BACKLIGHT_ROW_Y = 129;
+constexpr int CLOCK_FORMAT_ROW_Y = 160;
+constexpr int CARE_ROW_Y = 191;
 #if CYBERCAT_TEST_BUILD
-constexpr int TEST_ROW_Y = 203;
-constexpr int RESET_ROW_Y = 236;
+constexpr int TEST_ROW_Y = 222;
+constexpr int RESET_ROW_Y = 253;
 #else
-constexpr int RESET_ROW_Y = 203;
+constexpr int RESET_ROW_Y = 222;
 #endif
-constexpr int SETTINGS_ROW_H = 30;
+constexpr int SETTINGS_BACK_Y = 284;
+constexpr int SETTINGS_ROW_H = 28;
 constexpr int LIGHT_CONTROL_H = 36;
 #if CYBERCAT_TEST_BUILD
 constexpr int TEST_TAB_Y = 41, TEST_CAT_Y = 74, TEST_FIRST_Y = 112, TEST_ROW_GAP = 27, TEST_ROW_H = 24;
@@ -897,20 +899,21 @@ void Ui::drawOptions(const char* message) {
   _lcd.setFont(&fonts::FreeSansBold12pt7b);
   _lcd.setTextColor(pal::white);
   _lcd.drawString(message ? message : _pet.testMode() ? "Test settings" : "Settings", W / 2, HEADER_H / 2);
-  const char* labels[] = {"Set up Wi-Fi", "Calibrate touch", "Backlight",
+  const char* labels[] = {"Get app", "Set up Wi-Fi", "Calibrate touch", "Backlight",
                           _clock12Hour ? "Clock format: AM/PM" : "Clock format: 24-hour",
                           "Care difficulty",
 #if CYBERCAT_TEST_BUILD
                           _pet.testMode() ? "Test controls" : "Start test mode",
 #endif
                           _pet.testMode() ? "Discard test session" : "Reset everything", "Back"};
-  const int rows[] = {WIFI_ROW_Y, CALIBRATE_ROW_Y, BACKLIGHT_ROW_Y, CLOCK_FORMAT_ROW_Y, CARE_ROW_Y,
+  const int rows[] = {APP_ROW_Y, WIFI_ROW_Y, CALIBRATE_ROW_Y, BACKLIGHT_ROW_Y, CLOCK_FORMAT_ROW_Y, CARE_ROW_Y,
 #if CYBERCAT_TEST_BUILD
                       TEST_ROW_Y,
 #endif
-                      RESET_ROW_Y, BACK_ROW_Y};
+                      RESET_ROW_Y, SETTINGS_BACK_Y};
   _lcd.setFont(&fonts::FreeSansBold9pt7b);
-  for (int i = _pet.testMode() ? 4 : 0; i < int(sizeof(rows) / sizeof(rows[0])); ++i) {
+  for (int i = 0; i < int(sizeof(rows) / sizeof(rows[0])); ++i) {
+    if (_pet.testMode() && rows[i] >= WIFI_ROW_Y && rows[i] < CARE_ROW_Y) continue;
     _lcd.fillRoundRect(14, rows[i], W - 28, SETTINGS_ROW_H, 8, rows[i] == RESET_ROW_Y ? rgb(151, 61, 77) : HEADER_BG);
     _lcd.drawString(labels[i], W / 2, rows[i] + SETTINGS_ROW_H / 2);
   }
@@ -920,6 +923,62 @@ void Ui::drawOptions(const char* message) {
     _lcd.drawString("Temporary household", W / 2, 79);
     _lcd.drawString("Cat changes are never saved", W / 2, 101);
   }
+}
+
+void Ui::drawAppDownload() {
+  // QR modules for https://github.com/Quick-Flash/CyberCat/releases, low error correction.
+  constexpr uint32_t modules[] = {
+  0x1fdd947f,
+  0x1056a541,
+  0x1740505d,
+  0x174bf75d,
+  0x175f025d,
+  0x10579b41,
+  0x1fd5557f,
+  0x0011ce00,
+  0x0ab6fbdf,
+  0x11df54ac,
+  0x0110c5d4,
+  0x0a001882,
+  0x0610a751,
+  0x11f52b28,
+  0x0733e66a,
+  0x09fcc0a7,
+  0x06ab75d5,
+  0x15ef4e05,
+  0x05d1a37d,
+  0x08741c15,
+  0x1dfae0d5,
+  0x1f158d00,
+  0x075dc77f,
+  0x09195641,
+  0x0df2755d,
+  0x1618295d,
+  0x0ffec75d,
+  0x0ab08741,
+  0x05ca777f
+  };
+  constexpr int size = sizeof(modules) / sizeof(modules[0]);
+  constexpr int scale = 5, quiet = 4 * scale;
+  constexpr int width = size * scale + 2 * quiet;
+  constexpr int x = (W - width) / 2, y = 59;
+  _lcd.fillScreen(BG);
+  _lcd.setTextDatum(textdatum_t::middle_center);
+  _lcd.setFont(&fonts::FreeSansBold9pt7b);
+  _lcd.setTextColor(pal::ink);
+  _lcd.drawString("Download CyberCat", W / 2, 24);
+  _lcd.fillRect(x, y, width, width, pal::white);
+  for (int row = 0; row < size; ++row) {
+    for (int col = 0; col < size; ++col) {
+      if (modules[row] & (1u << col))
+        _lcd.fillRect(x + quiet + col * scale, y + quiet + row * scale, scale, scale, rgb(0, 0, 0));
+    }
+  }
+  _lcd.setFont(&fonts::Font2);
+  _lcd.drawString("Scan and open cybercat.apk", W / 2, 255);
+  _lcd.fillRoundRect(14, BACK_ROW_Y, W - 28, SETTINGS_ROW_H, 8, HEADER_BG);
+  _lcd.setTextColor(pal::white);
+  _lcd.drawString("Back", W / 2, BACK_ROW_Y + SETTINGS_ROW_H / 2);
 }
 
 #if CYBERCAT_TEST_BUILD
@@ -2186,7 +2245,9 @@ void Ui::renderStage() {
       laserPounce().duration = 0;
       if (!annoyed) {
         _pet.toyPlay();  // every pounce is play, with the laser or the feather
-        if (_tool == Tool::Feather) fulfillWish(Wish::Play);
+        _laserPlayCredited = true;
+        fulfillWish(Wish::Play);
+        fulfillWish(_tool == Tool::Feather ? Wish::Feather : Wish::Laser);
       }
       _laserLandedAt = now;
       _walkStart = _catX;
@@ -2204,7 +2265,8 @@ void Ui::renderStage() {
                          _visiting && _pet.selected() == _roomCat ? 96 : 174, perchX()};
     const int count = _pet.decorPlaced(_roomCat, Decor::Perch) && !_otherPerchGoal && _otherPerchHeight < 5 ? 4 : 3;
     _walkStart = _catX;
-    const bool wantsBall = _wishes[_pet.selected()] == Wish::Play;
+    const Wish wish = _wishes[_pet.selected()];
+    const bool wantsBall = wish == Wish::Play || wish == Wish::Ball;
     _perchGoal = false;
     if (hasPost && !annoyed && int32_t(now - _nextScratchAt[_pet.selected()]) >= 0 &&
         (!_visiting || fabsf(_otherX - postStop) > 20)) {
@@ -2599,7 +2661,12 @@ void Ui::drawRoomHud(uint32_t now) const {
   _stage.fillRoundRect(ITEMS_X, 3, SHOP_X - ITEMS_X - 4, HUD_H - 5, 5,
                       _tool != Tool::Hands ? rgb(78, 119, 106) : HEADER_BG);
   _stage.drawString(TOOL_NAMES[static_cast<uint8_t>(_tool)], (ITEMS_X + SHOP_X - 4) / 2, 15);
-  constexpr const char* WISH_LABELS[] = {"", "Wants brushing", "Wants to play", "Wants the perch", "Wants a nap", "Wants pets", "", "Wants it brighter", "Wants it darker"};
+  constexpr const char* WISH_LABELS[] = {
+    "", "Wants brushing", "Wants to play", "Wants the perch", "Wants a nap", "Wants pets", "",
+    "Wants it brighter", "Wants it darker", "Wants the ball", "Wants an outfit",
+    "Wants the feather", "Wants the laser", "Wants a playmate", "Wants clothes off",
+    "Wants a bandana", "Wants a bow", "Wants a scarf", "Wants a bell", "Wants a vest", "Wants a cap"
+  };
   const bool justDone = _wishDoneAt && now - _wishDoneAt < 1900;
   const Wish wish = _wishes[_pet.selected()];
   const bool resting = needsBreak(_pet.selected(), now);
@@ -2699,6 +2766,13 @@ void Ui::drawRoomNames() const {
   if (_visiting) drawCatName(_otherCat);
 }
 
+Ui::Wish Ui::outfitWish(Outfit outfit) {
+  constexpr Wish outfitWishes[] = {Wish::RemoveClothes, Wish::Bandana, Wish::Bow, Wish::Scarf,
+                                   Wish::Bell, Wish::Vest, Wish::Cap};
+  static_assert(sizeof(outfitWishes) / sizeof(outfitWishes[0]) == static_cast<int>(Outfit::Count));
+  return outfitWishes[static_cast<int>(outfit)];
+}
+
 void Ui::updateWish(uint32_t now) {
   const uint8_t cat = _pet.selected();
   if (_wishes[cat] != Wish::None) {
@@ -2709,7 +2783,8 @@ void Ui::updateWish(uint32_t now) {
     return;
   }
   if (_pet.sleeping() || now - _wishAt[cat] < 25000) return;
-  constexpr Wish choices[] = {Wish::Brush, Wish::Play, Wish::Nap, Wish::Pet, Wish::Perch};
+  constexpr Wish choices[] = {Wish::Brush, Wish::Play, Wish::Nap, Wish::Pet, Wish::Perch,
+                              Wish::Ball, Wish::Feather, Wish::Laser, Wish::Clothes, Wish::PlayWithCat};
   int targets[Pet::MAX_CATS];
   int available = 0;
   if (_pet.homeRoom(cat) == cat) {
@@ -2727,7 +2802,15 @@ void Ui::updateWish(uint32_t now) {
     const int mate = _pet.partner(cat);
     _visitTarget[cat] = mate >= 0 && (!_visiting || mate != _otherCat) && random(2) ? mate : targets[random(available)];
     _wishes[cat] = Wish::Visit;
-  } else _wishes[cat] = choices[random(_pet.decorPlaced(_roomCat, Decor::Perch) ? 5 : 4)];
+  } else {
+    _wishes[cat] = choices[random(sizeof(choices) / sizeof(choices[0]))];
+    if (_wishes[cat] == Wish::Clothes && random(2) == 0) {
+      const int current = static_cast<int>(_pet.outfit(cat));
+      int target = random(static_cast<int>(Outfit::Count) - 1);
+      if (target >= current) ++target;
+      _wishes[cat] = outfitWish(static_cast<Outfit>(target));
+    }
+  }
   _wishAt[cat] = now;
 }
 
@@ -2737,6 +2820,16 @@ void Ui::fulfillWish(Wish wish) {
   _wishes[cat] = Wish::None;
   _wishAt[cat] = _wishDoneAt = millis();
   _pet.fulfillWish();
+}
+
+void Ui::fulfillPlayWithCat(uint8_t other) {
+  fulfillWish(Wish::PlayWithCat);
+  fulfillWish(Wish::Play);
+  if (_wishes[other] == Wish::PlayWithCat) {
+    _wishes[other] = Wish::None;
+    _wishAt[other] = millis();
+    _pet.fulfillWish(other);
+  }
 }
 
 void Ui::stopSocial(uint32_t now) {
@@ -2779,7 +2872,7 @@ void Ui::updateSocial(uint32_t now, bool busy) {
       _birthNotice = _pet.count() != beforeCount;
       _familyNoticeAt = now;
     }
-    if (action == Social::Play) fulfillWish(Wish::Play);
+    if (action == Social::Play) fulfillPlayWithCat(_otherCat);
     stopSocial(now);
     return;
   }
@@ -2828,7 +2921,10 @@ void Ui::updateBall(uint32_t now, uint32_t elapsed) {
     if (ball.invitationAt && ball.invitedCat == ball.player) {
       const bool recent = now - ball.invitationAt <= 9000;
       ball.invitationAt = 0;
-      if (recent && _wishes[ball.player] == Wish::Play) fulfillWish(Wish::Play);
+      if (recent) {
+        fulfillWish(Wish::Ball);
+        fulfillWish(Wish::Play);
+      }
     }
   }
 }
@@ -3315,7 +3411,7 @@ void Ui::pressYarnRally(int x, int y, uint32_t now) {
   if (_rally.hits == RALLY_GOAL) {
     _rally.phase = DuoPhase::Won;
     _pet.rewardDuoGame(_rally.other);
-    fulfillWish(Wish::Play);
+    fulfillPlayWithCat(_rally.other);
     drawDuoButtons(_rally.phase);
   }
   drawYarnRally(now);
@@ -3457,7 +3553,7 @@ void Ui::updateTreatTeam(uint32_t now) {
   if (_treats.caught >= TREAT_GOAL) {
     _treats.phase = DuoPhase::Won;
     _pet.rewardDuoGame(_treats.other);
-    fulfillWish(Wish::Play);
+    fulfillPlayWithCat(_treats.other);
     drawDuoButtons(_treats.phase);
   } else if (_treats.missed >= TREAT_MISS_LIMIT) {
     _treats.phase = DuoPhase::Lost;
@@ -4090,8 +4186,12 @@ void Ui::drawBugHunt(uint32_t now) {
 // --------------------------------------------------------------------------
 
 Ui::Hit Ui::hitTest(int x, int y) const {
+  if (_mode == Mode::AppDownload) {
+    return x >= 14 && x < W - 14 && y >= BACK_ROW_Y && y < BACK_ROW_Y + SETTINGS_ROW_H ? Hit::Back : Hit::None;
+  }
   if (_mode == Mode::Options) {
     if (x < 14 || x >= W - 14) return Hit::None;
+    if (y >= APP_ROW_Y && y < APP_ROW_Y + SETTINGS_ROW_H) return Hit::AppDownload;
     if (_pet.testMode() && y < CARE_ROW_Y) return Hit::None;
     if (y >= WIFI_ROW_Y && y < WIFI_ROW_Y + SETTINGS_ROW_H) return Hit::WiFi;
     if (y >= CALIBRATE_ROW_Y && y < CALIBRATE_ROW_Y + SETTINGS_ROW_H) return Hit::Calibrate;
@@ -4102,7 +4202,7 @@ Ui::Hit Ui::hitTest(int x, int y) const {
     if (y >= TEST_ROW_Y && y < TEST_ROW_Y + SETTINGS_ROW_H) return Hit::Test;
 #endif
     if (y >= RESET_ROW_Y && y < RESET_ROW_Y + SETTINGS_ROW_H) return Hit::Reset;
-    if (y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H) return Hit::Back;
+    if (y >= SETTINGS_BACK_Y && y < SETTINGS_BACK_Y + SETTINGS_ROW_H) return Hit::Back;
     return Hit::None;
   }
   if (_mode == Mode::ConfirmReset) {
@@ -4236,6 +4336,7 @@ void Ui::aimLaser(int x, int y) {
   _laserY = constrain(y - STAGE_Y, HUD_H + 4, STAGE_H - 5);
   if (!_laserHeld) {
     _laserHeld = true;
+    _laserPlayCredited = false;
     _laserHeldAt = _laserSampleAt = now;
     _laserSampleX = _laserX;
     _laserSampleY = _laserY;
@@ -4246,7 +4347,8 @@ void Ui::aimLaser(int x, int y) {
 }
 
 void Ui::updateLaser(uint32_t now, bool asleep) {
-  if (asleep || _laserMood == LaserMood::Annoyed) return;
+  if (asleep || sulking() || needsBreak(_pet.selected(), now) ||
+      _laserMood == LaserMood::Ignore || _laserMood == LaserMood::Annoyed) return;
   const uint32_t sampleMs = now - _laserSampleAt;
   if (sampleMs >= 65) {
     const int dx = _laserX - _laserSampleX, dy = _laserY - _laserSampleY;
@@ -4263,17 +4365,23 @@ void Ui::updateLaser(uint32_t now, bool asleep) {
     _laserSampleY = _laserY;
     _laserSampleAt = now;
   }
-  if (_laserAgitation >= 5.5f) {
+  if (_laserAgitation >= 12.0f) {
     _laserMood = LaserMood::Annoyed;
     startBreak(_laserX, now);
     return;
   }
-  if (_laserMood == LaserMood::Watch && sulking()) _laserMood = LaserMood::Ignore;
   if (_laserMood == LaserMood::Watch && now - _laserHeldAt >= 360) {
     const int interest = (_laserSpeed < 145 ? 49 : 18) + _pet.affection() / 3 + (_tool == Tool::Feather ? 13 : 0);
     _laserMood = random(100) < interest ? LaserMood::Stalk : LaserMood::Ignore;
   }
-  if (_laserMood != LaserMood::Stalk || laserPounce().active() || _settle > 0) return;
+  if (_laserMood != LaserMood::Stalk) return;
+  if (!_laserPlayCredited && now - _laserHeldAt >= 2000) {
+    _laserPlayCredited = true;
+    _pet.toyPlay();
+    fulfillWish(Wish::Play);
+    fulfillWish(_tool == Tool::Feather ? Wish::Feather : Wish::Laser);
+  }
+  if (laserPounce().active() || _settle > 0) return;
 
   if (_pet.decorPlaced(_roomCat, Decor::Perch) && !_otherPerchGoal && _otherPerchHeight < 5 &&
       abs(_laserX - perchX()) <= 29 && _laserY <= ROOM_FLOOR_Y - PERCH_HEIGHT + 6 && _laserSpeed < 125) {
@@ -4398,7 +4506,7 @@ bool Ui::allowInteraction(int x, bool toy) {
   if (state.load && elapsed < 600) return true;
   state.load = max(0, int(state.load) - int(elapsed / 1900)) + 1;
   state.lastAt = now;
-  const int calm = toy ? 14 : 6, limit = toy ? 20 : 9;
+  const int calm = toy ? 28 : 6, limit = toy ? 40 : 9;
   if (state.load < calm || (state.load < limit && random(4) != 0)) return true;
   startBreak(x, now);
   return false;
@@ -4781,7 +4889,13 @@ void Ui::pressMenu(int x, int y) {
       _mode = Mode::PlaceDecor;
       drawPlacement();
     } else if (_shopTab == ShopTab::Clothes && row < static_cast<int>(Outfit::Count)) {
-      drawShop(_pet.setOutfit(static_cast<Outfit>(row)) ? nullptr : "Need coins or save unavailable");
+      const Outfit outfit = static_cast<Outfit>(row);
+      const bool equipped = _pet.setOutfit(outfit);
+      if (equipped) {
+        fulfillWish(outfitWish(outfit));
+        if (outfit != Outfit::None) fulfillWish(Wish::Clothes);
+      }
+      drawShop(equipped ? nullptr : "Need coins or save unavailable");
     } else if (_shopTab == ShopTab::Toys && row < 3) {
       const Purchase item = TOY_PURCHASES[row];
       if (!_pet.owns(item)) drawShop(_pet.buy(item) ? "Available in Items" : "Need coins or save unavailable");
@@ -5064,7 +5178,16 @@ void Ui::onPress(Hit hit) {
       _lastTouch = millis();
       drawOptions();
       break;
+    case Hit::AppDownload:
+      _mode = Mode::AppDownload;
+      drawAppDownload();
+      break;
     case Hit::Back:
+      if (_mode == Mode::AppDownload) {
+        _mode = Mode::Options;
+        drawOptions();
+        break;
+      }
       _mode = Mode::Play;
       redrawAll();
       break;
