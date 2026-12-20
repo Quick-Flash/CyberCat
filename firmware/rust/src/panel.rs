@@ -16,7 +16,7 @@ use esp_hal::{
 
 pub const WIDTH: usize = 240;
 pub const HEIGHT: usize = 320;
-pub const STRIP_ROWS: usize = 16;
+pub const STRIP_ROWS: usize = if crate::board::ID == 3 { 40 } else { 16 };
 const FIFO_THRESHOLD: usize = 65;
 
 pub struct Panel {

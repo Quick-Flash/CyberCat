@@ -10,7 +10,6 @@ cd "$(dirname "$0")"
 export CYBERCAT_OTA_PUBLIC_KEY="$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | xxd -p -c 64)"
 export CYBERCAT_BUILD_CODE
 elf=target/xtensa-esp32-none-elf/release
-flash=(espflash save-image --skip-update-check --chip esp32 --flash-size 4mb --flash-mode dio --flash-freq 40mhz --partition-table partitions-ota.csv)
 for board in ${CYBERCAT_BOARDS:-1 2 3 1-ili9341}; do
     features=""
     case "$board" in
@@ -20,6 +19,13 @@ for board in ${CYBERCAT_BOARDS:-1 2 3 1-ili9341}; do
         1-ili9341) features=,board1,ili9341;;
         *) echo "Unknown board: $board" >&2; exit 1;;
     esac
+    flash_mode=dio
+    flash_freq=40mhz
+    if [[ "$board" == 3 ]]; then
+        flash_mode=qio
+        flash_freq=80mhz
+    fi
+    flash=(espflash save-image --skip-update-check --chip esp32 --flash-size 4mb --flash-mode "$flash_mode" --flash-freq "$flash_freq" --partition-table partitions-ota.csv)
     cargo +esp build --release --locked --features "room-e32r24p$features" --bin cybercat-esp32
     cargo +esp build --release --locked --features "recovery$features" --bin cybercat-recovery
     game="$out/cybercat-board$board.bin"

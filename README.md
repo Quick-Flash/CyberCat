@@ -35,6 +35,8 @@ Download the combined installation image for your board from [CyberCat releases]
 
 After installation, calibrate touch, create a household and pair the Android companion. Open the app to check automatically for updates. Tap **Install update** for an Android APK, or **Update CyberCat** for board firmware. Android downloads the signed firmware over HTTPS and transfers it over CyberCat's recovery Wi-Fi. Confirm Android's Wi-Fi connection prompt when shown. Recovery verifies the signed manifest and image before selecting the new game. An interrupted game update can be retried on the recovery hotspot. **Update recovery** installs recovery firmware through the running game.
 
+E32R24P installations from build 1081 need one USB reinstall of the combined image to restore 80 MHz QIO flash performance. Subsequent game updates use Wi-Fi.
+
 Existing Rust households use the same save partition address. Back up the entire flash before installing the new partition layout. Arduino household migration is unsupported.
 
 ## Build Rust firmware

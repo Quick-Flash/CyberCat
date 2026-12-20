@@ -35,7 +35,7 @@ The final summary includes sampled radio heap, DMA and scan counts, and per-work
 
 The release script builds this configuration with `room-e32r24p` and the OTA partition table. For direct USB installation, use its `install-board3.bin` image.
 
-This selects the E32R24P ST7789 panel at 80 MHz and its dedicated SPI3 touch bus. The UI composites into a 240 × 16 RGB565 strip while SPI2 DMA transfers the previous strip from a second buffer. Active animation targets 60 FPS.
+This selects the E32R24P ST7789 panel at 80 MHz and its dedicated SPI3 touch bus. The UI composites into a 240 × 40 RGB565 strip while SPI2 DMA transfers the previous strip from a second buffer. Active animation targets 60 FPS. E32R24P release images use 80 MHz QIO flash and 80 MHz display SPI.
 
 The display stays on PRO and the Wi-Fi/BLE task initializes on APP. The vendored `esp-radio` 1.0.0-rc.0 patch selects the ESP32 native BLE controller core from the initializing CPU and places unspecified Wi-Fi driver jobs on their creating CPU. Touch uses blocking SPI3 and releases its scheduler boot pin after initialization. The two work-stealing Embassy workers can then schedule touch on either core.
 

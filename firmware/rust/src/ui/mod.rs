@@ -366,7 +366,10 @@ const FLOOR_NIGHT: u16 = rgb(66, 58, 92);
 const BTN_COLOR: [u16; 3] = [rgb(250, 190, 70), rgb(110, 200, 120), rgb(120, 140, 230)];
 
 // Render into one strip while the panel sends the previous strip using DMA.
-pub const STRIP_ROWS: i32 = 16;
+#[cfg(target_os = "none")]
+pub const STRIP_ROWS: i32 = crate::panel::STRIP_ROWS as i32;
+#[cfg(not(target_os = "none"))]
+pub const STRIP_ROWS: i32 = 40;
 pub const STRIP_BYTES: usize = (W * STRIP_ROWS * 2) as usize;
 
 const GOOD_APP_GRUDGE_MS: u32 = 10 * 1000;

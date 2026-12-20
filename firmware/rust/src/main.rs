@@ -140,9 +140,17 @@ fn main() -> ! {
     {
         #[cfg(feature = "room-e32r24p")]
         {
-            // Reuse the RAM freed from display and HTTP scratch buffers.
-            esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 72 * 1024);
-            esp_alloc::heap_allocator!(size: 10 * 1024);
+            // Preserve the larger E32R24P rendering buffers and PRO stack margin.
+            #[cfg(not(any(feature = "board1", feature = "board2")))]
+            {
+                esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 61 * 1024);
+                esp_alloc::heap_allocator!(size: 3 * 1024);
+            }
+            #[cfg(any(feature = "board1", feature = "board2"))]
+            {
+                esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 72 * 1024);
+                esp_alloc::heap_allocator!(size: 10 * 1024);
+            }
         }
         #[cfg(not(feature = "room-e32r24p"))]
         esp_alloc::heap_allocator!(size: 72 * 1024);
