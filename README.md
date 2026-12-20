@@ -7,10 +7,10 @@ and watch it grow from kitten to adult cat. It remembers everything across power
 
 ![case preview](case/preview.png)
 
-## ✨ What's new in v2
+## ✨ CyberCat 1.0.0
 
 - **Smooth animations**: the room is drawn off-screen and pushed in one go, so no more flicker.
-- **Never blocks**: animations run while the touch screen stays responsive (v1 froze for up to 2 s per action).
+- **Never blocks**: animations run while the touch screen stays responsive.
 - **Saves your cat** to flash: stats and age survive a reboot.
 - **Four needs**: Food, Fun, Energy, Health. All bars mean "higher is better".
 - **Sleep mode**: lights off, the cat curls up and recovers energy, and the backlight dims.
@@ -18,7 +18,7 @@ and watch it grow from kitten to adult cat. It remembers everything across power
 - **Full reset**: open the gear menu, choose **Reset everything**, then confirm. This clears the household, Wi-Fi, and touch calibration.
 - **Touch calibration** on first boot, saved to flash.
 - **Auto-dim** after 90 s idle. The on-board LED blinks red when the cat needs you.
-- **One sketch for both boards**, configured in code. No more copying `User_Setup.h` into a library.
+- **Rust firmware** with board-specific builds.
 - **New 3D-printed case** shaped like a cat's head, with a tail stand.
 
 ## 🛠️ Hardware
@@ -26,55 +26,35 @@ and watch it grow from kitten to adult cat. It remembers everything across power
 | Board | Display | Status |
 |---|---|---|
 | **ESP32-2432S024R** (CYD 2.4") | 240x320, ST7789 or ILI9341, resistive | default, case included |
-| **ESP32-2432S028R** (CYD 2.8") | 240x320 ILI9341, resistive | set `CYBERCAT_BOARD` in `config.h` |
+| **ESP32-2432S028R** (CYD 2.8") | 240x320 ILI9341, resistive | Rust build available, hardware validation pending |
+| **E32R24P** (Hosyond) | 240x320 ST7789, resistive | Rust build available |
 
-## 🚀 Quick start: web flasher
+## Installation and updates
 
-1. Open **[the upstream DigiCat web flasher](https://aquascape123.github.io/digicat/web_flasher)** in Chrome or Edge (it flashes DigiCat firmware, not CyberCat)
-2. Pick your board size, connect it over USB, then click *Install*
-3. On first boot, tap the four arrow tips to calibrate the touch screen
+Download the combined installation image for your board from [CyberCat releases](https://github.com/Quick-Flash/CyberCat/releases), or use the [browser installer](web_flasher/index.html) from an HTTPS host in Chrome or Edge. Choose the correct display controller and connect USB. Initial flashing installs Rust game firmware, recovery firmware and partition table.
 
-## 🔧 Build it yourself
+After installation, calibrate touch, create a household and pair the Android companion. Open the app to check automatically for updates. Tap **Install update** for an Android APK, or **Update CyberCat** for board firmware. Android downloads the signed firmware over HTTPS and transfers it over CyberCat's recovery Wi-Fi. Confirm Android's Wi-Fi connection prompt when shown. Recovery verifies the signed manifest and image before selecting the new game. An interrupted game update can be retried on the recovery hotspot. **Update recovery** installs recovery firmware through the running game.
 
-1. Arduino IDE 2.x with **esp32 by Espressif** (built and tested with 2.0.14)
-2. Library Manager: install **LovyanGFX**, **WiFiManager**, and **NimBLE-Arduino** (1.4.x).
-3. Open `firmware/CyberCat/CyberCat.ino`, check the board in `config.h`
-4. Board: **ESP32 Dev Module**, Partition Scheme: **Minimal SPIFFS (1.9MB APP with OTA)**, then Upload. Wi-Fi plus Bluetooth does not fit the default partition.
+Existing Rust households use the same save partition address. Back up the entire flash before installing the new partition layout. Arduino household migration is unsupported.
 
-Command line, all three boards with pinned versions (companion app support on):
-```bash
-firmware/build.sh build/firmware
+## Build Rust firmware
+
+Install the ESP32 Rust toolchain, source its export script, and install `espflash`. Generate and keep a persistent Ed25519 signing key private. Use the same key for every compatible firmware update.
+
+```sh
+mkdir -p .private/signing
+openssl genpkey -algorithm ED25519 -out .private/signing/ota.pem
+chmod 600 .private/signing/ota.pem
+CYBERCAT_OTA_SIGNING_KEY="$PWD/.private/signing/ota.pem" CYBERCAT_BUILD_CODE=1000 firmware/rust/build-release.sh build/ota
 ```
-Single build:
-```bash
-arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs firmware/CyberCat
-```
-For the 2.8" board, add `--build-property "compiler.cpp.extra_flags=-DCYBERCAT_BOARD=2"`.
 
-For the Hosyond 2.4" ESP32-32E (LCDWiki E32R24P), select `BOARD_E32R24P` in `config.h` or add `--build-property "compiler.cpp.extra_flags=-DCYBERCAT_BOARD=3"`.
+`build/ota` contains game and recovery binaries, signed metadata and combined images. Select `CYBERCAT_BOARDS=3` to build only Hosyond E32R24P. Board choices are `1` (CYD 2.4 ST7789), `1-ili9341`, `2` (CYD 2.8), and `3` (Hosyond). For USB, use `espflash write-bin --port /dev/ttyUSB0 0x0 build/ota/install-board3.bin` after backing up flash.
+
+CI needs `CYBERCAT_OTA_SIGNING_KEY` (private PEM) in addition to Android signing secrets. See [firmware README](firmware/rust/README.md) for hardware bring-up and [update plan](OTA_UPDATE_PLAN.md) for validation status.
 
 ### Test firmware
 
-Test controls are compiled out of standard firmware. Build a separate test image with `-DCYBERCAT_TEST_BUILD=1`. For the Hosyond E32R24P, build it with both flags:
-
-```bash
-arduino-cli compile --fqbn esp32:esp32:esp32 --build-path /tmp/cybercat-test-build \
-  --build-property "compiler.cpp.extra_flags=-DCYBERCAT_BOARD=3 -DCYBERCAT_TEST_BUILD=1" firmware/CyberCat
-```
-
-Test firmware shows a `-test` version suffix on boot. Open **Settings → Start test mode** to test with a temporary copy of your household and unlimited coins. **Stats** adjusts Food, Play, Energy, Health, and Love. **Age/health** sets a growth stage, adjusts age by a day, or simulates illness that needs medicine or a vet. **Family** adds adult cats, sets friendship, pairs eligible cats, and triggers kitten births for eligible couples. Use **Back to room** to try normal gameplay with the changes. Open **Test controls** to make more changes, or tap **Discard & exit** to reboot into your saved household. A restart also discards the test session.
-
-### MQTT status prototype
-
-An opt-in build can publish household status every 10 seconds over MQTT/TLS. It uses saved Wi-Fi and waits for a valid clock before verifying the broker certificate. Regular builds have no MQTT publisher. The prototype publishes only after a cat has been created and pauses during test mode.
-
-Create a private `cybercat_mqtt_config.h` outside the repository with these values:
-
-- `MQTT_STATUS_URI` and `MQTT_STATUS_TOPIC` for your broker and device topic.
-- `MQTT_STATUS_CA` containing the PEM trust anchor for the broker.
-- `MQTT_STATUS_USERNAME` and `MQTT_STATUS_PASSWORD` if your broker requires a login.
-
-For Hosyond, pass `-DCYBERCAT_BOARD=3 -DCYBERCAT_MQTT_STATUS=1 -I/path/to/private/config` as `compiler.cpp.extra_flags`. The QoS 1 message includes a schema version, Unix timestamp, selected cat index, and each cat’s name, stage, needs, sleep, and illness status. Firmware built with credentials should stay private.
+Enable `test-build` alongside the Rust room build feature to include temporary test controls in firmware.
 
 ### Backlight
 
@@ -82,7 +62,7 @@ Open **Settings → Backlight** to set day and night brightness in 5% steps. Tap
 
 ### Room clock
 
-Install WiFiManager from Arduino Library Manager. Tap the gear icon → **Set up Wi-Fi**. Join `CyberCat Setup` using the password shown on the screen, open `192.168.4.1`, and select a 2.4 GHz Wi-Fi network. CyberCat saves the connection and gets time over SNTP on later boots. The header shows local time in 24-hour format. Set `ROOM_TIMEZONE` in `config.h` for your local time zone.
+Tap the gear icon → **Set up Wi-Fi**. Join `CyberCat Setup` using the password shown on the screen, open `192.168.4.1`, and select a 2.4 GHz Wi-Fi network. CyberCat saves the connection and gets time over SNTP on later boots. The header shows local time in 24-hour format. Rust currently uses Mountain time.
 
 Tap **Cancel** on CyberCat to leave Wi-Fi setup. To recalibrate the resistive screen, tap the gear icon → **Calibrate touch** and follow the four targets.
 
@@ -101,10 +81,9 @@ Cats can get sick about once a week. Tap **Stats** to see needs, health, and rel
 Set drain and recovery independently in **Settings → Care difficulty**. See [Cat care and health rates](CAT_CARE.md) for exact stat changes, thresholds, and treatment rules.
 
 ### If something looks wrong
-- **Wrong colours or inverted image**: in `config.h`, set `PANEL_IS_ILI9341 1` (2.4" boards ship with either controller), or flip `PANEL_INVERT` / `PANEL_RGB_ORDER`.
-- **Upside down**: change `SCREEN_ROTATION` (0 or 2).
-- **Touch is off**: hold a finger on the screen during the splash to calibrate again.
-- **Testing the game**: set `SIM_MINUTE_MS` to `1000` to run 60x faster.
+- **Wrong colours or inverted image**: install the firmware for the correct board and display controller.
+- **Touch is off**: open **Settings → Calibrate touch**.
+- **Testing the game**: build with the Rust `test-build` feature.
 
 ## 🎮 How to play
 
@@ -152,7 +131,8 @@ LED glow spot.
 
 ## 📁 Project structure
 ```
-firmware/CyberCat/   Arduino sketch (config.h, display.h, pet.*, art.*, ui.*)
+firmware/rust/       Rust game and recovery firmware
+firmware/rust/host/  Host tests and historical UI reference fixtures
 case/               case generator, STL files, preview
 web_flasher/        browser-based installer (ESP Web Tools)
 ```
@@ -165,6 +145,6 @@ LovyanGFX by lovyan03, the ESP32 Arduino core by Espressif, and the CYD communit
 
 ## Companion app
 
-Build the Android app with `app/android/package.sh release`; the APK lands in `app/build/`. CI publishes signed prereleases on every push to `main`, and the app's Settings can install them.
+Build the Android app with `app/android/package.sh release`. The APK lands in `app/build/`. For an x86_64 emulator, install the Rust `x86_64-linux-android` target and build with `app/android/package.sh release x86_64`. CI publishes signed prereleases on every push to `main`, and the app's Settings can install them.
 
 One key signs every build. Locally it lives at `.private/signing/cybercat.keystore`, which Git ignores; the first build creates it if it is missing. CI uses the same key through the `CYBERCAT_KEYSTORE_BASE64` and `CYBERCAT_KEYSTORE_PASSWORD` secrets. Android only installs an update signed with the same key as the installed app, so keep a backup of `.private/signing/` and never commit it.

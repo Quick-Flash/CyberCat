@@ -25,16 +25,18 @@ jobs:
           cargo test --locked
       - name: Generated design files are current
         run: python3 design/generate.py --check
-      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
-        with:
-          version: 1.6.0
+      - name: Rust firmware host tests
+        run: cargo test --locked --manifest-path firmware/rust/host/sim/Cargo.toml
+      - name: Rust firmware toolchain
+        run: |
+          cargo install espup --locked
+          cargo install espflash --version 4.7.0 --locked
+          espup install --targets esp32 --toolchain-version 1.100.0.0
       - name: Firmware for every board
-        run: firmware/build.sh "$GITHUB_WORKSPACE/dist"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: firmware
-          path: dist/cybercat-board*.bin
-          if-no-files-found: error
+        run: |
+          source "$HOME/export-esp.sh"
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/check-key.pem"
+          CYBERCAT_OTA_SIGNING_KEY="$RUNNER_TEMP/check-key.pem" CYBERCAT_BUILD_CODE=1 firmware/rust/build-release.sh "$GITHUB_WORKSPACE/dist"
 
   release:
     needs: checks
@@ -43,8 +45,6 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
-      # Reads the checks job's firmware artifact.
-      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -85,21 +85,32 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           export CYBERCAT_KEYSTORE="$RUNNER_TEMP/cybercat.keystore"
           export CYBERCAT_VERSION_CODE="$code"
-          export CYBERCAT_VERSION_NAME="1.0.0-dev.$code"
+          export CYBERCAT_VERSION_NAME="1.0.0"
           app/android/package.sh release
           mkdir -p dist
           cp app/build/cybercat-companion.apk dist/cybercat.apk
-      - name: Download firmware
+      - name: Rust firmware toolchain
+        run: |
+          cargo install espup --locked
+          cargo install espflash --version 4.7.0 --locked
+          espup install --targets esp32 --toolchain-version 1.100.0.0
+      - name: Build signed firmware
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --name firmware --dir dist
+          OTA_SIGNING_KEY: ${{ secrets.CYBERCAT_OTA_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$OTA_SIGNING_KEY"
+          umask 077
+          printf '%s' "$OTA_SIGNING_KEY" > "$RUNNER_TEMP/ota-key.pem"
+          source "$HOME/export-esp.sh"
+          CYBERCAT_BUILD_CODE="$CODE" CYBERCAT_OTA_SIGNING_KEY="$RUNNER_TEMP/ota-key.pem" firmware/rust/build-release.sh "$GITHUB_WORKSPACE/dist"
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          (cd dist && sha256sum cybercat.apk cybercat-board*.bin > SHA256SUMS)
+          (cd dist && sha256sum cybercat.apk *.bin *.manifest > SHA256SUMS)
           tag="nightly-$CODE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           gh release create "$tag" dist/* --prerelease --target "$GITHUB_SHA" \
-            --title "CyberCat build $CODE" \
+            --title "CyberCat 1.0.0 (build $CODE)" \
             --notes "Build $CODE from $(git log -1 --format=%s). Firmware: board1 CYD 2.4\", board2 CYD 2.8\", board3 Hosyond E32R24P."

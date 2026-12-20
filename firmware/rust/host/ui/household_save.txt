@@ -1,0 +1,96 @@
+# Seed earned coins, then exercise actual prices and saved inventory in release.
+clock 1765040400
+wait 100
+tap 30 120
+tap 177 292
+tap 177 292
+balance 1000
+tap 205 76
+tap 120 100
+shot laser_purchase
+state
+tap 88 50
+tap 120 100
+down 125 175
+move 181 175
+move 233 288
+up
+tap 197 292
+shot perch_purchased
+state
+tap 185 292
+tap 185 292
+tap 120 165
+tap 165 135
+shot painted
+tap 120 292
+tap 150 50
+tap 120 122
+shot outfit
+state
+tap 204 50
+tap 120 162
+tap 120 130
+tap 120 90
+tap 196 292
+shot adopted
+state
+tap 30 76
+shot rooms
+tap 120 75
+shot furnished
+state
+reboot
+wait 300
+shot reloaded
+state
+tap 109 76
+shot owned_tools
+tap 120 292
+tap 30 76
+shot reloaded_rooms
+tap 120 110
+shot reloaded_adoptee
+state
+tap 120 292
+tap 120 196
+tap 42 121
+tap 63 292
+wait 1750
+tap 180 200
+wait 960
+tap 60 200
+wait 880
+tap 180 200
+wait 820
+tap 60 200
+wait 760
+tap 180 200
+wait 690
+tap 60 200
+wait 630
+tap 180 200
+wait 580
+tap 60 200
+shot rally_win
+state
+tap 177 292
+tap 120 292
+tap 120 232
+tap 42 121
+seed 1
+tap 63 292
+wait 1782
+wait 1841
+tap 120 189
+wait 1608
+tap 120 189
+wait 1539
+tap 120 189
+wait 1502
+tap 120 189
+wait 1429
+wait 1516
+wait 1447
+shot treat_team_win
+state

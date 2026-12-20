@@ -1,0 +1,93 @@
+# test
+clock 1765040400
+wait 100
+tap 30 120
+tap 177 292
+tap 177 292
+tap 210 17
+tap 120 236
+tap 198 51
+tap 65 177
+tap 175 177
+shot family_test
+state
+tap 65 290
+tap 120 291
+shot games
+tap 120 52
+shot bug_start
+state
+tap 116 160
+wait 400
+shot bug_play
+wait 35000
+shot bug_expired
+state
+tap 120 292
+tap 120 88
+shot fish_start
+state
+down 22 188
+move 218 188
+wait 1600
+up
+shot fish_drag
+wait 33000
+shot fish_expired
+state
+tap 120 292
+seed 1
+tap 120 124
+shot maze_start
+state
+down 92 174
+wait 460
+move 36 174
+wait 500
+up
+shot maze_drag
+state
+tap 120 292
+wait 400
+shot maze_next
+tap 196 292
+tap 120 292
+tap 120 160
+shot puzzle_start
+state
+down 68 153
+move 98 153
+wait 700
+move 128 153
+up
+tap 42 292
+shot puzzle_undo
+state
+tap 196 292
+tap 120 292
+tap 120 196
+shot rally_ready
+state
+tap 62 292
+wait 1050
+shot rally_flight
+tap 180 202
+wait 12000
+shot rally_result
+state
+tap 177 292
+tap 120 292
+tap 120 232
+shot treat_ready
+state
+tap 62 292
+wait 530
+shot treat_falling
+tap 125 188
+wait 12000
+shot treat_result
+state
+tap 177 292
+reboot
+state
+shot restored

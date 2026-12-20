@@ -1,0 +1,110 @@
+# test
+clock 1765040400
+wait 100
+tap 30 120
+tap 177 292
+tap 177 292
+tap 205 76
+shot shop
+tap 125 100
+shot unaffordable
+state
+tap 60 292
+tap 210 17
+tap 120 236
+tap 198 51
+tap 65 177
+tap 175 177
+tap 205 85
+tap 120 148
+shot paired
+tap 200 148
+shot kitten
+state
+tap 35 85
+tap 65 292
+tap 205 76
+tap 24 50
+tap 120 100
+shot laser_owned
+tap 88 50
+tap 120 100
+shot placement
+down 125 175
+move 181 175
+move 233 288
+up
+shot dragged
+tap 197 292
+shot furniture_owned
+tap 185 292
+tap 185 292
+tap 120 165
+shot paint
+tap 165 135
+shot painted
+tap 120 292
+tap 150 50
+tap 120 122
+shot outfit
+tap 63 292
+shot customized_room
+tap 30 76
+shot rooms
+tap 195 236
+shot more_rooms
+tap 120 110
+shot invite_host
+tap 120 70
+shot invite_guest
+tap 120 70
+shot visit
+state
+tap 205 76
+tap 204 50
+tap 120 162
+shot spare_room
+tap 120 130
+shot shelter
+tap 120 90
+tap 196 292
+shot adopted
+state
+tap 205 76
+tap 204 50
+tap 120 130
+tap 120 292
+tap 120 72
+shot confirm_rehome
+tap 65 292
+shot cancel_rehome
+tap 120 72
+tap 177 292
+shot rehomed
+state
+reboot
+shot original_household
+state
+tap 210 17
+tap 120 236
+tap 120 50
+tap 210 145
+tap 198 49
+tap 65 177
+tap 175 177
+tap 65 177
+tap 175 177
+tap 65 177
+tap 175 177
+tap 65 177
+tap 175 177
+shot household_capacity
+state
+tap 120 50
+tap 198 149
+tap 198 198
+shot adult_needs_vet
+state
+tap 177 292
+shot discard_temporary_household
+state

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Generate shared design data for the board and the Android app.
 
-cats.json  -> firmware/CyberCat/cat_looks.h  (cat palette and body geometry)
-theme.json -> firmware/CyberCat/theme.h      (RGB565 stat, level, and alert colours)
+cats.json  -> firmware/rust/host/ref/legacy/cat_looks.h  (cat palette and body geometry)
+theme.json -> firmware/rust/host/ref/legacy/theme.h      (RGB565 stat, level, and alert colours)
               app/src/theme.css              (CSS variables, light and dark)
-icons.json -> firmware/CyberCat/icons.h      (anti-aliased stat icon bitmaps)
+icons.json -> firmware/rust/src/icons.rs     (anti-aliased stat icon bitmaps)
+              firmware/rust/host/ref/legacy/icons.h (historical comparison fixture)
               app/src/design.rs              (the same bitmaps and RGB565 colours, level thresholds)
 
 Run after editing any source. --check fails when a checked-in output is out of date.
@@ -44,7 +45,7 @@ for coat in coats:
 cpp += ['};']
 for label, field in [('heads', 'body_heads'), ('widths', 'body_widths'), ('heights', 'body_heights')]:
     cpp.append(f'constexpr float {label}[] = {{' + ', '.join(map(str, cats[field])) + '};')
-output('firmware/CyberCat/cat_looks.h', '\n'.join(cpp) + '\n')
+output('firmware/rust/host/ref/legacy/cat_looks.h', '\n'.join(cpp) + '\n')
 
 
 # Colours.
@@ -59,7 +60,7 @@ cpp += [f'constexpr int goodAbove = {levels["good_above"]};', f'constexpr int lo
         '', '// Bar colour for a 0-100 stat, shared with the phone.',
         'constexpr uint16_t level(int pct) { return pct > goodAbove ? good : pct > lowAbove ? low : critical; }',
         '}  // namespace theme']
-output('firmware/CyberCat/theme.h', '\n'.join(cpp) + '\n')
+output('firmware/rust/host/ref/legacy/theme.h', '\n'.join(cpp) + '\n')
 
 css_rgb = lambda value: 'rgb(' + ', '.join(map(str, value)) + ')'
 css = [f'/* {HEADER} */', ':root {']
@@ -121,9 +122,17 @@ rust += ['', f'pub const ICON_SIZE: usize = {size};',
          '/// One colour layer of a stat icon: "stat" (the icon\'s own colour), "ink", or "white".',
          '/// Coverage per pixel, 0 to 15, row by row, as on the board.',
          'pub struct Layer {', '    pub color: &\'static str,', f'    pub alpha: [u8; {size * size}],', '}']
+board_rust = [f'//! {HEADER}', '',
+              '#[derive(Clone, Copy, PartialEq, Eq)]',
+              'pub enum Role {', '    Stat,', '    Ink,', '    White,', '}', '',
+              'pub struct Layer {', '    pub role: Role,',
+              f"    pub alpha: &'static [u8; {size * size}],", '}', '',
+              f'pub const SIZE: i32 = {size};', '']
+board_icons = []
 for name, layers in icons['icons'].items():
     entries = []
     rust_layers = []
+    board_layers = []
     for index, layer in enumerate(layers):
         if layer['color'] not in roles:
             raise SystemExit(f'{name}: colour role {layer["color"]} is not one of {sorted(roles)}')
@@ -139,13 +148,20 @@ for name, layers in icons['icons'].items():
         cpp += [f'  {row},' for row in rows]
         cpp.append('};')
         entries.append(f'{{Role::{roles[layer["color"]]}, {name}{index}}}')
+        array_name = f'{name.upper()}{index}'
+        board_rust.append(f'static {array_name}: [u8; {size * size}] = [')
+        board_rust += [f'    {row},' for row in rows]
+        board_rust.append('];')
+        board_layers.append(f'Layer {{ role: Role::{roles[layer["color"]]}, alpha: &{array_name} }}')
         rust_layers.append(f'    Layer {{\n        color: "{layer["color"]}",\n        alpha: [\n'
                            + ''.join(f'            {row},\n' for row in rows) + '        ],\n    },')
+    board_icons.append(f'pub static {name.upper()}: [Layer; {len(layers)}] = [{", ".join(board_layers)}];')
     cpp.append(f'constexpr Layer {name}Layers[] = {{{", ".join(entries)}}};')
     cpp.append(f'constexpr Icon {name} = {{{len(layers)}, {name}Layers}};')
     rust.append(f'pub const {name.upper()}_ICON: [Layer; {len(layers)}] = [')
     rust += rust_layers
     rust.append('];')
 cpp.append('}  // namespace icons')
-output('firmware/CyberCat/icons.h', '\n'.join(cpp) + '\n')
+output('firmware/rust/host/ref/legacy/icons.h', '\n'.join(cpp) + '\n')
 output('app/src/design.rs', '\n'.join(rust) + '\n')
+output('firmware/rust/src/icons.rs', '\n'.join(board_rust + board_icons) + '\n')

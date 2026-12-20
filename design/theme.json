@@ -1,5 +1,5 @@
 {
-  "comment": "Shared colours. design/generate.py writes firmware/CyberCat/theme.h and app/src/theme.css.",
+  "comment": "Shared colours. design/generate.py writes firmware/rust/host/ref/legacy/theme.h and app/src/theme.css.",
   "colors": {
     "ink": [40, 34, 48],
     "white": [255, 255, 255],

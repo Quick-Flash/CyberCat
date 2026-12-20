@@ -65,6 +65,62 @@ public class CompanionActivity extends ZguiActivity {
         catch (Exception error) { return error.getMessage(); }
     }
 
+    // The signed bundle was downloaded before joining the offline recovery hotspot.
+    public String installFirmware(String path, String deviceId) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return "firmware-done:Firmware updates require Android 10 or later";
+        try {
+            java.io.File file = new java.io.File(path).getCanonicalFile();
+            java.io.File shared = new java.io.File(getFilesDir(), "zgui-shared").getCanonicalFile();
+            if (!file.getParentFile().equals(shared) || !file.getName().equals("cybercat-firmware.bin"))
+                return "firmware-done:Invalid firmware file";
+            android.net.ConnectivityManager manager = getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkRequest request = new android.net.NetworkRequest.Builder()
+                .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .setNetworkSpecifier(new android.net.wifi.WifiNetworkSpecifier.Builder()
+                    .setSsid("CyberCat Recovery-" + deviceId).setWpa2Passphrase("cybercat1").build())
+                .build();
+            manager.requestNetwork(request, new android.net.ConnectivityManager.NetworkCallback() {
+                private boolean sent;
+                @Override public void onLinkPropertiesChanged(android.net.Network network, android.net.LinkProperties link) {
+                    boolean addressed = false;
+                    for (android.net.LinkAddress address : link.getLinkAddresses())
+                        if (address.getAddress() instanceof java.net.Inet4Address) addressed = true;
+                    if (!addressed || sent) return;
+                    sent = true;
+                    android.net.ConnectivityManager.NetworkCallback self = this;
+                    new Thread(() -> {
+                        String outcome;
+                        try (java.net.Socket socket = network.getSocketFactory().createSocket();
+                             java.io.InputStream input = new java.io.FileInputStream(file)) {
+                            socket.connect(new java.net.InetSocketAddress("192.168.4.1", 8080), 15000);
+                            socket.setSoTimeout(60000);
+                            java.io.OutputStream output = socket.getOutputStream();
+                            byte[] buffer = new byte[4096];
+                            long count = 0;
+                            int n;
+                            while ((n = input.read(buffer)) != -1) {
+                                output.write(buffer, 0, n);
+                                count += n;
+                                report("Installing firmware: " + count * 100 / file.length() + "% sent");
+                            }
+                            output.flush();
+                            String answer = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream())).readLine();
+                            if (!"OK".equals(answer)) throw new java.io.IOException("Recovery rejected firmware");
+                            outcome = "firmware-done:CyberCat updated. Reconnecting…";
+                        } catch (Exception failure) {
+                            outcome = "firmware-done:Update failed: " + failure.getMessage();
+                        }
+                        manager.unregisterNetworkCallback(self);
+                        report(outcome);
+                    }).start();
+                }
+                @Override public void onUnavailable() { report("firmware-done:Could not join CyberCat Recovery. Retry update."); }
+            }, 60000);
+            return "Joining CyberCat Recovery…";
+        } catch (Exception error) { return "firmware-done:" + error.getMessage(); }
+    }
+
     private static final String SETUP_SSID = "CyberCat Setup";
     private static final String SETUP_PASSWORD = "cybercat1";
 
@@ -118,11 +174,12 @@ public class CompanionActivity extends ZguiActivity {
                         JSONObject pair = new JSONObject(answer);
                         String deviceId = pair.getString("deviceId");
                         String token = pair.getString("token");
+                        Thread.sleep(1000);
                         String body = "s=" + java.net.URLEncoder.encode(ssid, "UTF-8")
                                 + "&p=" + java.net.URLEncoder.encode(password, "UTF-8");
                         String resultUrl = "http://192.168.4.1/wifi-result";
-                        fetch(network, resultUrl, null);
                         fetch(network, "http://192.168.4.1/wifisave", body);
+                        Thread.sleep(1000);
                         String result = fetch(network, resultUrl, null);
                         if ("wrong-password".equals(result)) {
                             throw new Exception("Incorrect password for " + ssid + ". Enter it again.");

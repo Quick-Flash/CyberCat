@@ -1,0 +1,185 @@
+# Deterministic successful catches and rewards in release.
+clock 1765040400
+wait 100
+tap 30 120
+tap 177 292
+tap 177 292
+tap 120 292
+seed 1
+tap 120 52
+tap 45 235
+wait 420
+shot bug_pounce
+state
+wait 340
+tap 120 236
+wait 820
+tap 196 231
+wait 820
+wait 17500
+shot bug_reward
+state
+tap 120 292
+seed 1
+tap 120 88
+down 48 190
+move 108 190
+wait 1410
+move 207 190
+wait 860
+move 175 190
+wait 810
+move 61 190
+wait 1000
+up
+shot fish_catch
+state
+tap 120 292
+shot fish_reward
+state
+wait 301000
+reboot
+wait 160
+state
+
+# Complete Toy Tidy on its first layout.
+tap 120 292
+seed 1
+tap 120 160
+tap 142 218
+tap 142 196
+tap 142 174
+tap 142 196
+tap 120 196
+tap 98 196
+tap 98 174
+tap 120 174
+tap 120 152
+tap 142 152
+tap 120 152
+tap 98 152
+shot puzzle_solved
+state
+wait 1600
+shot puzzle_payout
+state
+
+# Track the seeded maze mouse through its three escape bursts.
+tap 196 292
+tap 120 292
+seed 1
+tap 120 124
+tap 148 160
+wait 144
+tap 148 174
+wait 144
+tap 162 174
+wait 144
+tap 176 174
+wait 144
+tap 190 174
+wait 144
+tap 204 174
+wait 144
+tap 204 188
+wait 144
+tap 204 202
+wait 144
+tap 190 202
+wait 144
+tap 176 202
+wait 144
+tap 162 202
+wait 144
+tap 148 202
+wait 144
+tap 148 216
+wait 144
+tap 148 230
+wait 144
+tap 134 230
+wait 144
+tap 120 230
+wait 144
+tap 106 230
+wait 144
+tap 92 230
+wait 144
+tap 92 216
+wait 144
+tap 92 202
+wait 144
+tap 106 202
+wait 144
+tap 120 202
+wait 144
+tap 120 188
+wait 144
+tap 120 174
+wait 144
+tap 106 174
+wait 144
+tap 92 174
+wait 144
+tap 78 174
+wait 144
+tap 64 174
+wait 144
+tap 64 188
+wait 144
+tap 64 202
+wait 144
+tap 50 202
+wait 144
+tap 36 202
+wait 144
+tap 36 188
+wait 144
+tap 36 174
+wait 144
+tap 36 160
+wait 144
+tap 36 146
+wait 144
+tap 36 132
+wait 144
+tap 36 118
+wait 144
+tap 50 118
+wait 144
+tap 64 118
+wait 144
+tap 64 132
+wait 144
+tap 64 146
+wait 144
+tap 78 146
+wait 144
+tap 92 146
+wait 144
+tap 106 146
+wait 144
+tap 120 146
+wait 144
+tap 120 132
+wait 144
+tap 120 118
+wait 144
+tap 134 118
+wait 144
+shot maze_caught
+state
+
+# Start a pounce shortly before time runs out.
+tap 196 292
+tap 120 292
+seed 1
+tap 120 52
+wait 14540
+tap 214 232
+wait 240
+shot cutoff_during_pounce
+state
+wait 2200
+shot cutoff_finished
+state

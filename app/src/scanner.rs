@@ -263,3 +263,17 @@ pub fn take_report() -> Result<Option<String>, String> {
     })
     .map_err(|e: jni::errors::Error| e.to_string())
 }
+
+pub fn install_firmware(path: &str, device_id: &str) -> Result<String, String> {
+    let app = APP.get().ok_or("Android activity unavailable")?;
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| {
+        let raw = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        let path = JString::from_str(env, path)?;
+        let device_id = JString::from_str(env, device_id)?;
+        let result = env.call_method(activity.as_ref(), jni_str!("installFirmware"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"), &[JValue::Object(path.as_ref()), JValue::Object(device_id.as_ref())])?.l()?;
+        JString::cast_local(env, result)?.try_to_string(env)
+    }).map_err(|error: jni::errors::Error| error.to_string())
+}

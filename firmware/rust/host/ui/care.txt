@@ -1,0 +1,83 @@
+# care: naming, feeding, petting, sleep, stats, clinic, lights, idle clock and aging
+clock 1765040400
+wait 100
+tap 30 120
+tap 30 154
+tap 110 154
+tap 177 292
+tap 177 292
+wait 400
+shot room
+state
+tap 42 290
+wait 400
+shot no_coins
+tap 120 215
+wait 900
+shot purr
+down 120 215
+wait 1500
+move 125 214
+wait 1500
+up
+wait 200
+shot held_pet
+state
+tap 208 138
+wait 700
+shot light
+tap 70 135
+wait 900
+shot shade
+tap 208 138
+tap 70 135
+tap 198 290
+wait 3000
+shot asleep
+wait 16000
+shot sleep_roll
+state
+tap 198 290
+wait 2500
+shot awake
+tap 140 50
+wait 100
+shot meter
+wait 3500
+shot meter_gone
+tap 88 78
+wait 100
+shot stats
+tap 177 292
+shot clinic
+tap 120 129
+shot clinic_medicine
+tap 120 189
+shot clinic_vet
+tap 120 292
+tap 63 292
+wait 200
+shot back
+wait 125000
+shot idle_glide
+wait 2000
+shot idle_clock
+state
+tap 120 200
+wait 300
+shot idle_exit
+wait 1000
+shot idle_done
+state
+# Return to the saved awake cat before testing a paid meal.
+reboot
+wait 300
+balance 30
+tap 42 290
+wait 3500
+shot meal_finished
+state
+reboot
+wait 300
+shot meal_reloaded
+state

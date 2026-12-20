@@ -22,6 +22,9 @@ const PAYLOAD_SCHEMA: u32 = 1;
 #[derive(Clone, Serialize, Deserialize)]
 struct Status {
     schema: Option<u32>,
+    board: Option<u8>,
+    #[serde(rename = "firmwareBuild")]
+    firmware_build: Option<u64>,
     #[serde(rename = "deviceId")]
     device_id: Option<String>,
     /// Board's address on the home Wi-Fi; Bluetooth replies carry it so the app can switch back.
@@ -75,7 +78,11 @@ struct State {
     portrait_dir: Option<PathBuf>,
     status_file: Option<PathBuf>,
     update: RwSignal<Option<updates::Update>, LocalStorage>,
+    #[cfg(target_os = "android")]
+    update_busy: RwSignal<bool, LocalStorage>,
     update_dir: Option<PathBuf>,
+    #[cfg(target_os = "android")]
+    firmware_update: RwSignal<Option<updates::FirmwareUpdate>, LocalStorage>,
     /// Pairing secret from the board's QR; lets the board react to app limits.
     token: RwSignal<Option<String>, LocalStorage>,
     token_file: Option<PathBuf>,
@@ -115,7 +122,7 @@ fn fetch_portrait(address: &str, index: usize) -> Result<Vec<u8>, String> {
         format!("http://{address}/portrait/{index}")
     };
     let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(4)))
+        .timeout_global(Some(Duration::from_secs(20)))
         .build()
         .new_agent();
     let raw = agent.get(url).call().map_err(|error| error.to_string())?
@@ -338,6 +345,12 @@ fn learn_ble(state: State, device_id: String) {
 /// for it to report its home Wi-Fi address.
 #[cfg(target_os = "android")]
 fn finish_pairing(state: State, device_id: String, token: String) {
+    state.device_id.set(Some(device_id.clone()));
+    if let Some(path) = &state.device_id_file {
+        let _ = std::fs::write(path, &device_id);
+    }
+    state.status.set(None);
+    state.last_update.set(None);
     state.token.set(Some(token.clone()));
     if let Some(path) = &state.token_file {
         let _ = std::fs::write(path, &token);
@@ -354,6 +367,7 @@ fn finish_pairing(state: State, device_id: String, token: String) {
                         while Instant::now() < deadline {
                             if let Ok(json) = scanner::ble_read(&ble)
                                 && let Ok(status) = serde_json::from_str::<Status>(&json)
+                                && status.device_id.as_deref() == Some(id.as_str())
                                 && let Some(ip) = status.ip.filter(|ip| !ip.is_empty())
                             {
                                 return Ok((ble, Some(ip)));
@@ -378,6 +392,7 @@ fn finish_pairing(state: State, device_id: String, token: String) {
                     let _ = std::fs::write(path, &ble);
                 }
                 state.ble.set(Some(ble));
+                state.message.set("CyberCat paired".into());
                 ip.unwrap_or(mdns)
             }
             Err(error) => {
@@ -385,15 +400,23 @@ fn finish_pairing(state: State, device_id: String, token: String) {
                 mdns
             }
         };
+        state.target.set(address.clone());
         state.address.set(address);
-        connect(state);
+        refresh(state);
     });
 }
 
 #[cfg(target_os = "android")]
 fn check_updates(state: State, announce: bool) {
+    if state.update_busy.get_untracked() {
+        return;
+    }
+    state.update_busy.set(true);
+    let busy = state.update_busy;
     let message = state.message;
     let update = state.update;
+    let firmware_update = state.firmware_update;
+    let board = state.status.with_untracked(|status| status.as_ref().and_then(|s| Some((s.board?, s.firmware_build?))));
     zgui::reactive::spawn_detached(async move {
         let found = blocking(move || {
             let installed = scanner::installed_version()?;
@@ -402,7 +425,9 @@ fn check_updates(state: State, announce: bool) {
         .await;
         match found {
             Ok(Some(found)) => {
-                message.set(format!("Update available (build {}). Tap Install update.", found.code));
+                if announce {
+                    message.set(format!("Update available (build {}).", found.code));
+                }
                 update.set(Some(found));
             }
             Ok(None) => {
@@ -417,11 +442,20 @@ fn check_updates(state: State, announce: bool) {
                 }
             }
         }
+        if let Some((board, build)) = board {
+            if let Ok(found) = blocking(move || updates::latest_firmware(build, board)).await {
+                firmware_update.set(found);
+            }
+        }
+        busy.set(false);
     });
 }
 
 #[cfg(target_os = "android")]
 fn install_update(state: State) {
+    if state.update_busy.get_untracked() {
+        return;
+    }
     let Some(found) = state.update.get_untracked() else {
         state.message.set("No update to install. Check for updates first.".into());
         return;
@@ -431,6 +465,8 @@ fn install_update(state: State) {
         return;
     };
     let message = state.message;
+    let busy = state.update_busy;
+    busy.set(true);
     message.set("Downloading update…".into());
     zgui::reactive::spawn_detached(async move {
         let result = blocking(move || {
@@ -442,6 +478,57 @@ fn install_update(state: State) {
             Ok(text) => text,
             Err(error) => format!("Update failed: {error}"),
         });
+        busy.set(false);
+    });
+}
+
+#[cfg(target_os = "android")]
+fn install_firmware(state: State) {
+    if state.update_busy.get_untracked() { return; }
+    let Some(update) = state.firmware_update.get_untracked() else { return; };
+    let Some(dir) = state.update_dir.clone() else { return; };
+    let Some(token) = state.token.get_untracked() else {
+        state.message.set("Pair CyberCat before updating firmware.".into());
+        return;
+    };
+    let Some(device_id) = state.device_id.get_untracked() else { return; };
+    let address = state.target.get_untracked();
+    let busy = state.update_busy;
+    let message = state.message;
+    busy.set(true);
+    message.set("Downloading firmware…".into());
+    zgui::reactive::spawn_detached(async move {
+        let result = blocking(move || {
+            let path = updates::download_firmware(&update, &dir)?;
+            let base = address.trim_end_matches('/');
+            let url = if base.starts_with("http://") || base.starts_with("https://") { format!("{base}/recovery") } else { format!("http://{base}/recovery") };
+            let agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).build().new_agent();
+            // Recovery may already be running after an interrupted update.
+            let _ = agent.post(url).send(token.as_bytes());
+            scanner::install_firmware(&path.to_string_lossy(), &device_id)
+        }).await;
+        match result {
+            Ok(text) if !text.starts_with("firmware-done:") => message.set(text),
+            Ok(text) => { message.set(text.trim_start_matches("firmware-done:").to_owned()); busy.set(false); }
+            Err(error) => { message.set(format!("Firmware update failed: {error}")); busy.set(false); }
+        }
+    });
+}
+
+#[cfg(target_os = "android")]
+fn install_recovery(state: State) {
+    if state.update_busy.get_untracked() { return; }
+    let Some(update) = state.firmware_update.get_untracked() else { return; };
+    let Some(token) = state.token.get_untracked() else { return; };
+    let address = state.target.get_untracked();
+    let busy = state.update_busy;
+    let message = state.message;
+    busy.set(true);
+    message.set("Updating recovery firmware…".into());
+    zgui::reactive::spawn_detached(async move {
+        let result = blocking(move || updates::install_recovery(&update, &address, &token)).await;
+        message.set(match result { Ok(()) => "Recovery updated.".into(), Err(error) => format!("Recovery update failed: {error}") });
+        busy.set(false);
     });
 }
 
@@ -466,9 +553,34 @@ fn Companion() -> impl IntoView {
     on_cleanup_local(move || drop(timer));
     #[cfg(target_os = "android")]
     {
+        check_updates(state.clone(), false);
+        let update_state = state.clone();
+        let update_timer = set_interval(Duration::from_secs(15 * 60), move || {
+            if scanner::is_foreground().unwrap_or(false) {
+                check_updates(update_state.clone(), false);
+            }
+        });
+        on_cleanup_local(move || drop(update_timer));
         let report_state = state.clone();
+        let board_state = state.clone();
+        let last_board = RwSignal::new_local(None::<(u8, u64)>);
+        let board_timer = set_interval(Duration::from_secs(5), move || {
+            if !scanner::is_foreground().unwrap_or(false) || board_state.update_busy.get_untracked() { return; }
+            let current = board_state.status.with_untracked(|s| s.as_ref().and_then(|s| Some((s.board?, s.firmware_build?))));
+            if current.is_some() && current != last_board.get_untracked() {
+                last_board.set(current);
+                check_updates(board_state.clone(), false);
+            }
+        });
+        on_cleanup_local(move || drop(board_timer));
         let report_timer = set_interval(Duration::from_millis(250), move || {
             if let Ok(Some(report)) = scanner::take_report() {
+                if let Some(outcome) = report.strip_prefix("firmware-done:") {
+                    report_state.update_busy.set(false);
+                    report_state.message.set(outcome.to_owned());
+                    refresh(report_state.clone());
+                    return;
+                }
                 match report.strip_prefix("paired:").and_then(|pair| pair.split_once('#')) {
                     Some((id, token)) => finish_pairing(report_state.clone(), id.to_owned(), token.to_owned()),
                     None => report_state.message.set(report),
@@ -479,11 +591,40 @@ fn Companion() -> impl IntoView {
     }
     // 0 My Cats, 1 Limits, 2 Settings.
     let tab = RwSignal::new_local(0u8);
+    let update_banner = {
+        #[cfg(target_os = "android")]
+        {
+            let update = state.update;
+            let busy = state.update_busy;
+            let install_state = state.clone();
+            let firmware_state = state.clone();
+            let recovery_state = state.clone();
+            let firmware = state.firmware_update;
+            view! {
+                if move ||firmware.with(Option::is_some) {
+                    column(class="card") {
+                        text(class="section") {{move ||firmware.with(|u| u.as_ref().map(|u| format!("Firmware update available (build {})", u.code)).unwrap_or_default())}}
+                        Button(disabled=busy,on:click={let firmware_state = firmware_state.clone(); move |_|install_firmware(firmware_state.clone())}) {"Update CyberCat"}
+                        Button(variant=ButtonVariant::Secondary,disabled=busy,on:click={let recovery_state = recovery_state.clone(); move |_|install_recovery(recovery_state.clone())}) {"Update recovery"}
+                    }
+                }
+                if move ||update.with(Option::is_some) {
+                    column(class="card") {
+                        text(class="section") {{move ||update.with(|u| u.as_ref().map(|u| format!("App update available (build {})", u.code)).unwrap_or_default())}}
+                        Button(disabled=busy,on:click={let install_state = install_state.clone(); move |_|install_update(install_state.clone())}) {"Install update"}
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        ()
+    };
     view! {
         ThemeProvider(light=Signal::stored_local(light_theme()),dark=Signal::stored_local(dark_theme())) {
             column(class="app") {
                 scroll(class="page") {
                     column(class="screen") {
+                        {update_banner}
                         if move ||tab.get() == 0 { Cats(tick=tick,tab=tab) }
                         else { if move ||tab.get() == 1 { Limits(token=state.token) } else { Settings() } }
                     }
@@ -602,6 +743,8 @@ fn Settings() -> impl IntoView {
         let care_enabled = state.care_enabled;
         let check_state = state.clone();
         let install_state = state.clone();
+        let update = state.update;
+        let busy = state.update_busy;
         view! {
             column(class="card") {
                 text(class="section") {"Set up a CyberCat"}
@@ -650,8 +793,8 @@ fn Settings() -> impl IntoView {
             column(class="card") {
                 text(class="section") {"Updates"}
                 row(class="button-row") {
-                    Button(variant=ButtonVariant::Secondary,on:click=move |_| check_updates(check_state.clone(), true)) {"Check"}
-                    Button(variant=ButtonVariant::Secondary,on:click=move |_| install_update(install_state.clone())) {"Install"}
+                    Button(variant=ButtonVariant::Secondary,disabled=busy,on:click=move |_| check_updates(check_state.clone(), true)) {"Check"}
+                    Button(variant=ButtonVariant::Secondary,disabled=Signal::derive_local(move ||busy.get() || update.with(Option::is_none)),on:click=move |_| install_update(install_state.clone())) {"Install"}
                 }
             }
         }

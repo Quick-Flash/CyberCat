@@ -1,0 +1,16 @@
+# Sync time, save after five minutes, reboot, and catch up with a new USB timestamp.
+clock 1765040400
+wait 100
+tap 30 120
+tap 177 292
+tap 177 292
+wait 301000
+state
+clock 0
+reboot
+wait 160
+state
+clock 1765126800
+wait 60000
+state
+shot caught_up

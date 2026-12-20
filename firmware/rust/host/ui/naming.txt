@@ -1,0 +1,43 @@
+wait 100
+shot boot
+state
+tap 30 120
+tap 70 120
+tap 110 120
+wait 50
+shot typed
+tap 177 292
+wait 50
+shot profile
+tap 205 93
+wait 30
+tap 205 116
+tap 177 292
+wait 500
+shot room
+state
+wait 3000
+shot room2
+state
+# Paid rename rejects low balance and empty drafts, then persists one charge.
+tap 205 76
+tap 204 50
+tap 120 100
+shot rename_unaffordable
+balance 100
+tap 120 100
+tap 177 292
+shot rename_empty
+tap 70 105
+tap 63 292
+shot rename_cancelled
+state
+tap 120 100
+tap 110 105
+tap 177 292
+shot renamed
+state
+reboot
+wait 300
+shot rename_reloaded
+state

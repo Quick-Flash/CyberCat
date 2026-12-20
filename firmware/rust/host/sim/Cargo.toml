@@ -1,0 +1,18 @@
+[package]
+name = "cybercat-host"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+embassy-sync = "0.8.0"
+
+[dev-dependencies]
+ed25519-dalek = { version = "=2.2.0", default-features = false }
+critical-section = { version = "1.2.0", features = ["std"] }
+libm = "=0.2.16"
+
+[features]
+test-build = []
+
+[workspace]

@@ -1,0 +1,54 @@
+[package]
+name = "cybercat-esp32"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[features]
+test-build = []
+board1 = []
+board2 = []
+ili9341 = []
+recovery = ["network-services", "esp-bootloader-esp-idf/unstable-hal"]
+scheduler-soak = []
+room-e32r24p = ["esp-bootloader-esp-idf/unstable-hal", "dep:embedded-graphics", "dep:embedded-hal", "network-services", "esp-radio/ble", "esp-radio/coex"]
+radio-probe = ["dep:embassy-futures", "dep:esp-alloc", "dep:esp-radio", "dep:esp-radio-rtos-driver", "dep:esp-rtos", "esp-radio/ble", "esp-radio/coex"]
+network-services = ["dep:embassy-net", "dep:embassy-futures", "dep:esp-alloc", "dep:esp-radio", "dep:esp-radio-rtos-driver", "dep:esp-rtos"]
+
+[dependencies]
+embassy-executor = { path = "vendor/embassy-executor", features = ["trace"] }
+embassy-sync = "0.8.0"
+embassy-futures = { version = "0.1.2", optional = true }
+embassy-net = { version = "0.7.1", features = ["tcp", "udp", "dns", "dhcpv4", "medium-ethernet", "multicast"], optional = true }
+embassy-time = "=0.5.2"
+embassy-time-driver = { version = "=0.2.3", features = ["tick-hz-1_000_000"] }
+embassy-time-queue-utils = "=0.3.2"
+esp-hal = { version = "=1.3.0", features = ["esp32", "unstable"] }
+esp-backtrace = { version = "=0.21.0", features = ["esp32", "panic-handler", "println"] }
+esp-bootloader-esp-idf = { version = "=0.7.0", features = ["esp32"] }
+esp-println = { version = "=0.19.0", default-features = false, features = ["esp32", "uart", "critical-section"] }
+static_cell = "2.1.1"
+sha2 = { version = "=0.11.3", default-features = false }
+ed25519-dalek = { version = "=2.2.0", default-features = false }
+embedded-graphics = { version = "=0.8.2", optional = true }
+embedded-hal = { version = "1.0", optional = true }
+esp-alloc = { version = "=0.12.0", features = ["esp32"], optional = true }
+esp-radio = { version = "=1.0.0-rc.0", features = ["esp32", "wifi", "unstable"], optional = true }
+esp-radio-rtos-driver = { version = "=0.5.0", optional = true }
+esp-rtos = { version = "=0.5.0", features = ["esp32", "esp-radio", "esp-alloc"], optional = true }
+
+[dev-dependencies]
+libm = "=0.2.16"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+[patch.crates-io]
+esp-radio = { path = "vendor/esp-radio" }
+
+[[bin]]
+name = "cybercat-recovery"
+path = "src/recovery.rs"
+required-features = ["recovery"]

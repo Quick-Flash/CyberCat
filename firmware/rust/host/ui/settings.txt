@@ -1,0 +1,70 @@
+# settings: every row, backlight schedule, clock format, care difficulty, reset cancel and erase
+clock 1765040400
+wait 100
+tap 30 120
+tap 177 292
+tap 177 292
+wait 300
+tap 210 17
+shot options
+tap 120 50
+shot app
+tap 120 282
+tap 120 143
+shot backlight
+tap 30 63
+tap 30 63
+tap 200 105
+tap 200 147
+tap 30 189
+tap 120 231
+wait 300
+shot backlight_edited
+state
+tap 120 292
+shot options_back
+tap 120 174
+shot clock_12
+tap 120 205
+shot care
+tap 32 105
+tap 120 187
+shot care_set
+tap 120 292
+tap 120 81
+wait 300
+shot after_wifi
+tap 210 17
+tap 120 112
+shot after_calibrate
+tap 120 236
+shot confirm
+tap 63 292
+shot cancelled
+tap 120 298
+wait 300
+reboot
+wait 300
+shot rebooted
+state
+tap 210 17
+tap 120 236
+tap 177 292
+wait 300
+shot erased
+state
+# A pet autosave during an unconfirmed brightness preview must preserve saved brightness.
+tap 30 120
+tap 177 292
+tap 177 292
+tap 210 17
+tap 120 143
+tap 30 63
+wait 301000
+shot unsaved_preview
+reboot
+wait 300
+tap 210 17
+tap 120 143
+shot defaults_after_preview_reboot
+state
