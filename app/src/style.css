@@ -42,3 +42,34 @@
 .field-label { font-size: 13px; font-weight: 600; color: var(--cc-muted); }
 .app-choice { justify-content: flex-start; }
 .tabs .tab-selected { color: var(--cc-accent); font-weight: 700; background: none; }
+.tabs { background: var(--cc-deck); border-top: none; --zui-color-control-ghost-hover: var(--cc-deck-on); --zui-color-accent-foreground: var(--cc-deck-text); }
+.tabs .tab { color: var(--cc-deck-text); border-radius: 16px; }
+.tabs .tab-selected { color: var(--cc-deck-text); background: var(--cc-deck-on); }
+.cat-row { flex-direction: row; gap: 14px; align-items: flex-start; }
+.cat-row-text { display: flex; flex-direction: column; gap: 8px; }
+.cat-name { font-size: 20px; font-weight: 700; }
+.portrait-small { display: block; width: 76px; height: 76px; flex-shrink: 0; border-radius: 14px; background: var(--cc-portrait); image-rendering: pixelated; }
+.tag { font-size: 13px; font-weight: 600; color: var(--cc-muted); }
+.tag-alert { padding: 2px 9px; border-radius: 8px; background: var(--cc-alert-bg); color: var(--cc-alert-text); }
+.wish { border: 2px solid var(--cc-gold); }
+.pair { display: flex; gap: 12px; }
+.pair > * { flex: 1; min-width: 0; gap: 4px; }
+.moment { display: flex; gap: 12px; }
+.moment-date { width: 62px; flex-shrink: 0; font-size: 14px; color: var(--cc-muted); }
+.moment-title { font-weight: 650; }
+.finds { display: flex; flex-wrap: wrap; gap: 10px; }
+.find { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 76px; padding: 6px 0 8px; box-sizing: border-box; border-radius: 14px; border: 2px solid var(--cc-card); background: var(--cc-card); }
+.find-missing { background: var(--cc-track); border-color: var(--cc-track); }
+.find-rare { border-color: var(--cc-gold); }
+.find-art { display: block; width: 54px; height: 54px; image-rendering: pixelated; }
+.find-unknown { height: 54px; font-size: 34px; line-height: 54px; font-weight: 700; text-align: center; color: var(--cc-muted); }
+.find-name { font-size: 12px; font-weight: 600; }
+.streak { display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 18px; background: var(--cc-deck); color: var(--cc-deck-text); }
+.streak-label { font-size: 14px; color: var(--cc-deck-muted); }
+.streak-day { font-size: 32px; font-weight: 700; }
+.stairs { display: flex; gap: 4px; align-items: flex-end; margin-top: 8px; }
+.stair { display: flex; flex-direction: column; flex: 1; align-items: center; gap: 3px; min-width: 0; }
+.stair-coins { font-size: 11px; color: var(--cc-deck-muted); }
+.stair-bar { width: 100%; border-radius: 4px; background: var(--cc-deck-on); }
+.stair-done { background: var(--cc-gold); }
+.banner { display: flex; flex-direction: column; gap: 10px; padding: 0 18px; }

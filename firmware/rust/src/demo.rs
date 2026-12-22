@@ -95,8 +95,8 @@ pub async fn run(
     let flash = esp_hal::flash::Flash::new(flash, Default::default()).unwrap();
     let (mut journal, loaded, damaged) =
         Journal::open(flash).expect("flash room with partitions-room.csv");
-    let mut saved_wifi = loaded.map(|save| save.wifi).unwrap_or_default();
-    let mut saved_networks = loaded.map(|save| save.networks).unwrap_or_default();
+    let mut saved_wifi = loaded.as_ref().map(|save| save.wifi).unwrap_or_default();
+    let mut saved_networks = loaded.as_ref().map(|save| save.networks).unwrap_or_default();
     let new_token = crate::companion::initialize_pair_token(&mut saved_wifi);
     crate::radio::set_wifi_credentials(saved_wifi);
     crate::radio::set_wifi_networks(saved_networks);
@@ -130,7 +130,7 @@ pub async fn run(
     channel.set_duty_hw(204);
     splash(&mut panel);
     Timer::after_millis(1500).await;
-    let saved_corners = loaded.and_then(|household| household.corners);
+    let saved_corners = loaded.as_ref().and_then(|household| household.corners);
     let mut corners = match saved_corners {
         Some(points) if Calibration::from_corners(points).is_some() => Some(points),
         _ => calibrate(&mut panel).await,
@@ -141,14 +141,14 @@ pub async fn run(
     let panel = RefCell::new(panel);
     let mut screen = Screen(&panel);
     let mut pet = Pet::new();
-    pet.begin(loaded.map(|save| save.house));
+    pet.begin(loaded.as_ref().map(|save| save.house));
     let stage = unsafe {
         let storage = &raw mut STAGE;
         core::ptr::write_bytes((*storage).as_mut_ptr().cast::<u8>(), 0, ui::STRIP_BYTES);
         &mut *(*storage).as_mut_ptr()
     };
     let mut ui = Ui::new(&mut screen, stage, pet);
-    if let Some(save) = loaded {
+    if let Some(save) = &loaded {
         ui.load_settings(save.backlight, save.clock_12h);
     }
     ui.begin();
@@ -344,14 +344,14 @@ fn splash(panel: &mut Panel) {
         };
         let mut gfx = Gfx::new(Pen::new(WIDTH as i32, HEIGHT as i32), &mut strip);
         gfx.set_clip_rect(0, y as i32, WIDTH as i32, rows as i32);
-        gfx.fill_screen(pal::PAPER);
+        gfx.fill_screen(rgb(200, 187, 208));
         art::draw_cat_sitting(&mut gfx, WIDTH as i32 / 2, 190, &pose);
         gfx.set_text_datum(Datum::MiddleCenter);
         gfx.set_text_color(pal::INK);
         gfx.set_font(Font::SansBold18);
         gfx.draw_string("CyberCat", WIDTH as i32 / 2, 230);
         gfx.set_font(Font::Font2);
-        gfx.set_text_color(rgb(150, 140, 160));
+        gfx.set_text_color(rgb(86, 74, 102));
         gfx.draw_string(concat!("v", env!("CARGO_PKG_VERSION")), WIDTH as i32 / 2, 262);
         panel.submit(0, WIDTH, y, rows);
     }

@@ -2,7 +2,7 @@
 
 use crate::gfx::Gfx;
 use crate::pet::{BellyType, EarType, Outfit};
-use crate::math::{ceilf, fabsf, floorf, roundf, sinf, sqrtf};
+use crate::math::{ceilf, cosf, fabsf, floorf, roundf, sinf, sqrtf};
 
 pub const fn rgb(r: u8, g: u8, b: u8) -> u16 {
     (((r & 0xF8) as u16) << 8) | (((g & 0xFC) as u16) << 3) | (b >> 3) as u16
@@ -82,7 +82,9 @@ pub struct CatPose {
     pub tail: f32,
     pub breathe: u8,
     pub blush: bool,
-    pub outfit: u8,
+    /// Bit per `Outfit`.
+    pub worn: u16,
+    pub cone: bool,
     pub scratch: f32,
     pub scratch_phase: f32,
     pub scratch_target: f32,
@@ -113,7 +115,8 @@ impl Default for CatPose {
             tail: 0.0,
             breathe: 0,
             blush: false,
-            outfit: 0,
+            worn: 0,
+            cone: false,
             scratch: 0.0,
             scratch_phase: 0.0,
             scratch_target: 0.0,
@@ -388,6 +391,10 @@ pub fn draw_cat_pose(
     reach: f32,
     reach_up: bool,
 ) {
+    // Well clear of raised paws, tail and hats.
+    if g.misses(floor_y - lround(110.0 * pose.scale), floor_y + lround(25.0 * pose.scale)) {
+        return;
+    }
     let p = Painter { cx, fy: floor_y, s: pose.scale, dark: pose.dark };
     let stretch = settle * roll;
     let breath = pose.breathe as f32 * 0.5;
@@ -489,9 +496,30 @@ pub fn draw_cat_pose(
             p.ellipse(g, patch_x - w * 0.05, patch_y + h * 0.42, w * 0.30, h * 0.29, pose.belly);
         }
     }
-    if pose.outfit == Outfit::Vest as u8 {
+    let wears = |item: Outfit| pose.worn & (1 << item as u16) != 0;
+    // Body clothes hug the torso under the front legs, in every pose.
+    if wears(Outfit::Vest) {
         p.ellipse(g, body_x, body_y - body_h * 0.15, body_w * 0.81, body_h * 0.75, rgb(55, 136, 109));
         p.line(g, body_x, body_y - body_h * 0.35, body_x, body_y + body_h * 0.45, 2.0, rgb(183, 219, 159));
+    }
+    if wears(Outfit::Raincoat) {
+        let (coat, seam) = (rgb(250, 202, 62), rgb(206, 148, 28));
+        p.ellipse(g, body_x, body_y - body_h * 0.05, body_w * 0.94, body_h * 0.92, seam);
+        p.ellipse(g, body_x, body_y - body_h * 0.10, body_w * 0.90, body_h * 0.88, coat);
+        p.line(g, body_x, body_y - body_h * 0.45, body_x, body_y + body_h * 0.72, 1.4, seam);
+        for y in [0.0f32, 0.38] {
+            p.circle(g, body_x + 5.0, body_y + body_h * y, 1.8, rgb(70, 110, 170));
+        }
+    }
+    if wears(Outfit::Sweater) {
+        // Stripes follow the torso's outline, so they stay inside it when the cat lies down or walks.
+        let (red, cream) = (rgb(206, 84, 92), rgb(250, 236, 214));
+        p.ellipse(g, body_x, body_y - body_h * 0.05, body_w * 0.92, body_h * 0.90, red);
+        for y in [-0.42f32, -0.02, 0.38] {
+            let half = body_w * 0.92 * sqrtf(1.0 - (y / 0.90) * (y / 0.90)) - 3.0;
+            let y = body_y + body_h * (y - 0.05);
+            p.line(g, body_x - half, y, body_x + half, y, 2.2, cream);
+        }
     }
     draw_legs(g, 1);
 
@@ -524,6 +552,9 @@ pub fn draw_cat_pose(
         - 12.0 * scratch
         + 26.0 * fabsf(pose.eating))
         / head_scale;
+    if pose.cone {
+        draw_cone(g, &head, head_y);
+    }
     draw_cat_head(g, &head, head_y, &face);
     if scratch > 0.0 {
         for paw in [-1i32, 1] {
@@ -542,78 +573,77 @@ pub fn draw_cat_pose(
             p.ellipse(g, paw_x, paw_y, 4.0 * scratch, 3.0 * scratch, fur);
         }
     }
-    if pose.outfit != 0 {
-        let x = head_x;
-        let y = (-7.0f32).min((head_y + 27.0) * head_scale + 2.0);
-        match Outfit::from(pose.outfit) {
-            Outfit::Bandana => {
-                p.line(g, x - 13.0, y, x + 13.0, y, 4.0, rgb(57, 144, 166));
-                p.tri(g, x - 9.0, y, x + 9.0, y, x + 2.0, y + 10.0, rgb(74, 177, 192));
-                p.circle(g, x + 1.0, y + 4.0, 1.1, pal::PAPER);
-            }
-            Outfit::Bow => {
-                p.tri(g, x, y, x - 9.0, y - 5.0, x - 9.0, y + 5.0, rgb(197, 65, 117));
-                p.tri(g, x, y, x + 9.0, y - 5.0, x + 9.0, y + 5.0, rgb(197, 65, 117));
-                p.circle(g, x, y, 2.4, rgb(246, 130, 169));
-            }
-            Outfit::Scarf => {
-                p.line(g, x - 16.0, y, x + 16.0, y, 7.0, rgb(199, 58, 65));
-                p.line(g, x + 9.0, y, x + 15.0, y + 13.0, 7.0, rgb(199, 58, 65));
-                p.line(g, x + 11.0, y + 10.0, x + 18.0, y + 8.0, 2.0, pal::PAPER);
-            }
-            Outfit::Bell => {
-                p.line(g, x - 14.0, y, x + 14.0, y, 4.0, rgb(107, 77, 151));
-                p.circle(g, x, y + 5.0, 6.0, rgb(222, 156, 44));
-                p.circle(g, x - 1.0, y + 3.0, 3.0, pal::YELLOW);
-                p.line(g, x - 2.0, y + 7.0, x + 2.0, y + 7.0, 1.0, pal::INK);
-            }
-            Outfit::Cap => {
-                head.ellipse(g, 0.0, head_y - 28.0, 18.0, 9.0, rgb(122, 84, 157));
-                head.line(g, -19.0, head_y - 24.0, 19.0, head_y - 24.0, 5.0, rgb(189, 136, 202));
-                head.circle(g, 1.0, head_y - 38.0, 5.0, pal::PAPER);
-            }
-            _ => {}
+    let x = head_x;
+    let y = (-7.0f32).min((head_y + 27.0) * head_scale + 2.0);
+    if wears(Outfit::Bandana) {
+        p.line(g, x - 13.0, y, x + 13.0, y, 4.0, rgb(57, 144, 166));
+        p.tri(g, x - 9.0, y, x + 9.0, y, x + 2.0, y + 10.0, rgb(74, 177, 192));
+        p.circle(g, x + 1.0, y + 4.0, 1.1, pal::PAPER);
+    }
+    if wears(Outfit::Bow) {
+        p.tri(g, x, y, x - 9.0, y - 5.0, x - 9.0, y + 5.0, rgb(197, 65, 117));
+        p.tri(g, x, y, x + 9.0, y - 5.0, x + 9.0, y + 5.0, rgb(197, 65, 117));
+        p.circle(g, x, y, 2.4, rgb(246, 130, 169));
+    }
+    if wears(Outfit::Scarf) {
+        p.line(g, x - 16.0, y, x + 16.0, y, 7.0, rgb(199, 58, 65));
+        p.line(g, x + 9.0, y, x + 15.0, y + 13.0, 7.0, rgb(199, 58, 65));
+        p.line(g, x + 11.0, y + 10.0, x + 18.0, y + 8.0, 2.0, pal::PAPER);
+    }
+    if wears(Outfit::Bell) {
+        p.line(g, x - 14.0, y, x + 14.0, y, 4.0, rgb(107, 77, 151));
+        p.circle(g, x, y + 5.0, 6.0, rgb(222, 156, 44));
+        p.circle(g, x - 1.0, y + 3.0, 3.0, pal::YELLOW);
+        p.line(g, x - 2.0, y + 7.0, x + 2.0, y + 7.0, 1.0, pal::INK);
+    }
+    if pose.cone {
+        return; // no hat fits a cone
+    }
+    if wears(Outfit::Cap) {
+        head.ellipse(g, 0.0, head_y - 28.0, 18.0, 9.0, rgb(122, 84, 157));
+        head.line(g, -19.0, head_y - 24.0, 19.0, head_y - 24.0, 5.0, rgb(189, 136, 202));
+        head.circle(g, 1.0, head_y - 38.0, 5.0, pal::PAPER);
+    }
+    let (gold, bronze, red) = (rgb(250, 200, 60), rgb(176, 122, 30), rgb(235, 70, 80));
+    if wears(Outfit::Crown) {
+        head.line(g, -15.0, head_y - 25.0, 15.0, head_y - 25.0, 5.0, bronze);
+        for d in [-13.0f32, 0.0, 13.0] {
+            head.tri(g, d - 8.0, head_y - 25.0, d + 8.0, head_y - 25.0, d, head_y - 43.0, gold);
+            head.circle(g, d, head_y - 43.0, 2.6, red);
         }
+        head.line(g, -15.0, head_y - 26.0, 15.0, head_y - 26.0, 3.0, gold);
+    }
+    if wears(Outfit::Flower) {
+        // Tucked beside one ear.
+        let (fx, fy) = (19.0, head_y - 21.0);
+        head.ellipse(g, fx + 9.0, fy + 5.0, 6.0, 3.0, rgb(96, 160, 104));
+        for i in 0..5 {
+            let angle = i as f32 * 2.0 * PI / 5.0 - PI / 2.0;
+            head.circle(g, fx + cosf(angle) * 6.0, fy + sinf(angle) * 6.0, 4.6, rgb(250, 150, 176));
+        }
+        head.circle(g, fx, fy, 3.6, gold);
+    }
+    if wears(Outfit::PartyHat) {
+        head.tri(g, -14.0, head_y - 23.0, 14.0, head_y - 23.0, 0.0, head_y - 53.0, rgb(108, 128, 230));
+        head.tri(g, -11.0, head_y - 30.0, 7.5, head_y - 38.0, 10.5, head_y - 31.0, gold);
+        head.line(g, -13.0, head_y - 23.0, 13.0, head_y - 23.0, 2.4, red);
+        head.circle(g, 0.0, head_y - 53.0, 4.4, red);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn draw_hunt_bug(g: &mut Gfx, x: i32, y: i32, direction: i32, bee: bool, size: f32, now: u32) {
-    let p = Painter { cx: x, fy: y, s: size, dark: 0.0 };
-    let d = direction as f32;
-    let gait: i32 = if (now / 105) % 2 != 0 { 2 } else { -2 };
-    let gf = gait as f32;
-    let outline = rgb(57, 32, 34);
-    for row in -1..=1 {
-        let hip = (row * 5) as f32;
-        let rf = row as f32;
-        p.line(g, hip, -4.0, hip + rf * 2.0 + gf, -9.0, 1.0, outline);
-        p.line(g, hip, 4.0, hip + rf * 2.0 - gf, 9.0, 1.0, outline);
+/// The vet's collar: a wide rim narrowing to the neck, with a seam and two snaps.
+fn draw_cone(g: &mut Gfx, p: &Painter, hy: f32) {
+    let (edge, line) = (rgb(92, 126, 156), rgb(158, 190, 214));
+    p.ellipse(g, 0.0, hy, 60.0, 53.0, edge);
+    p.ellipse(g, 0.0, hy, 57.5, 50.5, rgb(250, 253, 255));
+    p.ellipse(g, 0.0, hy, 52.5, 45.0, rgb(206, 228, 242));
+    p.ellipse(g, 0.0, hy + 4.0, 45.0, 38.0, rgb(184, 212, 232));
+    for (dx, dy) in [(-48.0f32, 15.0f32), (-34.0, 34.0), (34.0, 34.0), (48.0, 15.0)] {
+        p.line(g, dx * 0.6, hy + 8.0 + dy * 0.5, dx, hy + dy, 0.7, line);
     }
-    p.line(g, 9.0 * d, -2.0, 15.0 * d, -6.0, 1.0, outline);
-    p.line(g, 9.0 * d, 2.0, 15.0 * d, 6.0, 1.0, outline);
-    p.circle(g, 15.0 * d, -6.0, 1.0, outline);
-    p.circle(g, 15.0 * d, 6.0, 1.0, outline);
-    p.circle(g, 10.0 * d, 0.0, 4.0, outline);
-    p.ellipse(g, 0.0, 0.0, 11.0, 8.0, outline);
-    if bee {
-        p.ellipse(g, 0.0, 0.0, 10.0, 7.0, rgb(246, 186, 51));
-        p.ellipse(g, -4.0 * d, 0.0, 2.0, 6.0, outline);
-        p.ellipse(g, 3.0 * d, 0.0, 2.0, 7.0, outline);
-        p.ellipse(g, -3.0 * d, (-6 + gait / 2) as f32, 5.0, 3.0, rgb(213, 238, 238));
-        p.ellipse(g, -5.0 * d, (5 - gait / 2) as f32, 5.0, 3.0, rgb(179, 216, 221));
-    } else {
-        p.ellipse(g, 0.0, 0.0, 10.0, 7.0, rgb(176, 48, 53));
-        p.ellipse(g, -d, -2.0, 9.0, 5.0, rgb(247, 91, 77));
-        p.line(g, -9.0, 0.0, 9.0, 0.0, 1.0, outline);
-        for side in [-1.0f32, 1.0] {
-            p.circle(g, -3.0 * d, 3.6 * side, 1.55, outline);
-            p.circle(g, 3.0 * d, 3.2 * side, 1.35, outline);
-            p.circle(g, -7.0 * d, 1.9 * side, 0.8, outline);
-        }
-        p.line(g, -5.0 * d, -5.0, -2.0 * d, -5.0, 0.8, rgb(255, 179, 156));
-    }
-    g.draw_pixel(p.x(12.0 * d), p.y(-1.0), pal::PAPER);
+    p.line(g, 8.0, hy + 36.0, 14.0, hy + 47.0, 1.0, edge);
+    p.circle(g, 4.0, hy + 40.0, 2.0, rgb(80, 150, 240));
+    p.circle(g, 6.0, hy + 46.0, 2.0, rgb(80, 150, 240));
 }
 
 #[allow(clippy::too_many_arguments)]

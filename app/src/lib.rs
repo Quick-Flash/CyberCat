@@ -3,6 +3,7 @@ mod design;
 #[cfg(target_os = "android")]
 mod scanner;
 mod updates;
+mod cats;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,7 +18,7 @@ use zgui_ui_tokens::{Theme, ThemeProviderProps};
 use zgui_image::ImageBytes;
 
 // Payload version this app understands. Boards that send less are too old for full display.
-const PAYLOAD_SCHEMA: u32 = 1;
+const PAYLOAD_SCHEMA: u32 = 2;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Status {
@@ -33,6 +34,17 @@ struct Status {
     /// The paired phone is over an app limit and the cat is sulking.
     #[serde(default)]
     agitated: Option<bool>,
+    /// The board's calendar day, days since 1970. Zero until its clock is set.
+    #[serde(default)]
+    day: u32,
+    /// Good phone days in a row, and coins waiting on the board for them.
+    #[serde(default)]
+    streak: u32,
+    #[serde(default)]
+    pending: u32,
+    /// Bit per box find.
+    #[serde(default)]
+    finds: u32,
     cats: Vec<Cat>,
 }
 
@@ -47,6 +59,26 @@ struct Cat {
     ears: Option<String>,
     belly: Option<String>,
     outfit: Option<String>,
+    #[serde(default)]
+    outfits: Vec<String>,
+    /// What the cat's gold bubble asks for.
+    #[serde(default)]
+    wish: Option<String>,
+    /// Index of the favourite toy, once found out.
+    #[serde(default)]
+    favourite: Option<usize>,
+    /// Calendar days since 1970.
+    #[serde(default)]
+    born: u32,
+    #[serde(default)]
+    met: u32,
+    /// Days spent together while the board was on.
+    #[serde(default)]
+    together: u32,
+    #[serde(default)]
+    trick: u8,
+    #[serde(default)]
+    illness: u8,
     food: i32,
     play: i32,
     energy: i32,
@@ -76,6 +108,7 @@ struct State {
     care_file: Option<PathBuf>,
     portraits: RwSignal<HashMap<u32, (String, ImageBytes)>, LocalStorage>,
     portrait_dir: Option<PathBuf>,
+    finds: cats::FindArt,
     status_file: Option<PathBuf>,
     update: RwSignal<Option<updates::Update>, LocalStorage>,
     #[cfg(target_os = "android")]
@@ -245,7 +278,7 @@ fn refresh(state: State) {
                 for (index, cat) in status.cats.iter().enumerate().filter(|_| !via_ble) {
                     let id = cat.id.unwrap_or(index as u32);
                     let key = format!("{resolved}/{index}/{}/{:?}/{:?}/{:?}/{:?}/{:?}/{}",
-                        cat.stage, cat.coat, cat.body, cat.ears, cat.belly, cat.outfit, cat.sleeping);
+                        cat.stage, cat.coat, cat.body, cat.ears, cat.belly, cat.outfits, cat.sleeping);
                     if state.portraits.with(|images| images.get(&id).is_some_and(|(old, _)| old == &key)) {
                         continue;
                     }
@@ -622,17 +655,18 @@ fn Companion() -> impl IntoView {
     view! {
         ThemeProvider(light=Signal::stored_local(light_theme()),dark=Signal::stored_local(dark_theme())) {
             column(class="app") {
-                scroll(class="page") {
-                    column(class="screen") {
-                        {update_banner}
-                        if move ||tab.get() == 0 { Cats(tick=tick,tab=tab) }
-                        else { if move ||tab.get() == 1 { Limits(token=state.token) } else { Settings() } }
-                    }
-                }
+                column(class="banner") {{update_banner}}
+                // Each page scrolls on its own, so opening one always starts at its top.
+                if move ||tab.get() == 0 { cats::Cats(tick=tick,tab=tab) }
+                else { if move ||tab.get() == 1 {
+                    scroll(class="page") {column(class="screen") {Limits(token=state.token)}}
+                } else {
+                    scroll(class="page") {column(class="screen") {Settings()}}
+                } }
                 row(class="tabs") {
-                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 0,on:click=move |_|tab.set(0)) {"My Cats"}
-                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 1,on:click=move |_|tab.set(1)) {"Apps"}
-                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 2,on:click=move |_|tab.set(2)) {"Settings"}
+                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 0,on:click=move |_|tab.set(0)) {"Cats"}
+                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 1,on:click=move |_|tab.set(1)) {"Phone time"}
+                    Button(variant=ButtonVariant::Ghost,class="tab",class:tab-selected=move ||tab.get() == 2,on:click=move |_|tab.set(2)) {"Setup"}
                 }
             }
         }
@@ -661,52 +695,6 @@ const THEME_TOKENS: &str = "--zui-color-background: var(--cc-background);
     --zui-color-muted-foreground: var(--cc-muted);
     --zui-color-input: var(--cc-track);
     --zui-color-border: var(--cc-track);";
-
-#[component]
-fn Cats(tick: RwSignal<Instant, LocalStorage>, tab: RwSignal<u8, LocalStorage>) -> impl IntoView {
-    let state = use_local_context::<State>().expect("app state");
-    let status = state.status;
-    let link = state.link;
-    let last_update = state.last_update;
-    let message = state.message;
-    let has_status = move || status.with(Option::is_some);
-    let entries = move || {
-        status.with(|value| {
-            value.as_ref().map_or_else(Vec::new, |s| {
-                s.cats.iter().enumerate().map(|(index, cat)| (cat.id.unwrap_or(index as u32), index)).collect::<Vec<_>>()
-            })
-        })
-    };
-    let connection = move || {
-        let now = tick.get();
-        let age = last_update.get().map(|at| now.saturating_duration_since(at).as_secs());
-        match age {
-            Some(age) => format!("{} · updated {age}s ago", link.get()),
-            None => link.get(),
-        }
-    };
-    let agitated = move || status.with(|s| s.as_ref().and_then(|s| s.agitated).unwrap_or(false));
-    view! {
-        text(class="title") {"My Cats"}
-        text(class="connection") {{connection}}
-        if move ||!message.with(String::is_empty) {
-            text(class="message") {{move ||message.get()}}
-        }
-        if move ||agitated() {
-            text(class="callout") {"Too much phone: your cat is sulking until you put it down."}
-        }
-        if move ||!has_status() {
-            column(class="card empty") {
-                text(class="name") {"No CyberCat yet"}
-                text(class="hint") {"Set one up from Settings. Your phone joins its setup Wi‑Fi, gives it your home Wi‑Fi, and pairs over Bluetooth."}
-                Button(on:click=move |_|tab.set(2)) {"Set up CyberCat"}
-            }
-        }
-        for entry in move ||entries(), key=|entry: &(u32,usize)|entry.0 {
-            CatCard(status=status,portraits=state.portraits,index=entry.1)
-        }
-    }
-}
 
 #[component]
 fn Settings() -> impl IntoView {
@@ -748,7 +736,7 @@ fn Settings() -> impl IntoView {
         view! {
             column(class="card") {
                 text(class="section") {"Set up a CyberCat"}
-                text(class="hint") {"On CyberCat open Options → Set up Wi‑Fi, then tap Set up CyberCat. Your phone sends it this Wi‑Fi and pairs over Bluetooth."}
+                text(class="hint") {"On CyberCat open Setup → Set up Wi‑Fi, then tap Set up CyberCat. Your phone sends it this Wi‑Fi and pairs over Bluetooth."}
                 column(class="field") {
                     text(class="field-label") {"Home Wi‑Fi"}
                     Input(value=ssid,label="Home Wi‑Fi name",placeholder="Wi‑Fi name")
@@ -802,7 +790,7 @@ fn Settings() -> impl IntoView {
     #[cfg(not(target_os = "android"))]
     let android = ();
     view! {
-        text(class="title") {"Settings"}
+        text(class="title") {"Setup"}
         if move ||!message.with(String::is_empty) {
             text(class="message") {{move ||message.get()}}
         }
@@ -851,6 +839,9 @@ struct LimitsState {
     bed_start: u32,
     #[serde(default, rename = "bedEnd")]
     bed_end: u32,
+    /// Milliseconds over any limit today; a minute makes it a bad day.
+    #[serde(default, rename = "overMs")]
+    over_ms: u64,
     error: Option<String>,
 }
 
@@ -933,10 +924,11 @@ fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
     let has_goals = move || limits.with(|l| l.apps.iter().any(|app| app.goal));
     let has_limits = move || limits.with(|l| l.apps.iter().any(|app| !app.goal));
     view! {
-        text(class="title") {"Apps"}
+        text(class="title") {"Phone time"}
+        cats::StreakCard(limits=limits)
         text(class="connection") {"Over a limit, or in a limited app at bedtime, and every cat sulks: each minute costs love, food, and play, and they won't be petted, chase toys, or play games. Afterwards they keep sulking for half as long, up to 15 minutes. Time in a good app, like reading or learning, wears that down and makes them happier."}
         if move ||token.with(Option::is_none) {
-            text(class="callout") {"Your cat can't hear about apps yet. Set it up once from Settings → Set up a CyberCat."}
+            text(class="callout") {"Your cat can't hear about apps yet. Set it up once from Setup → Set up a CyberCat."}
         }
         if move ||!message.with(String::is_empty) {
             text(class="message") {{move ||message.get()}}
@@ -1134,45 +1126,6 @@ fn LimitRow(
     }
 }
 
-#[component]
-fn CatCard(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<HashMap<u32, (String, ImageBytes)>, LocalStorage>, index: usize) -> impl IntoView {
-    let cat = move || status.with(|state| state.as_ref()?.cats.get(index).cloned());
-    let portrait = move || {
-        let id = cat().and_then(|cat| cat.id).unwrap_or(index as u32);
-        portraits.with(|images| images.get(&id).map(|(_, image)| image.url()))
-    };
-    let alert = move || {
-        cat().and_then(|cat| {
-            if cat.needs_vet {
-                Some(format!("{} needs the vet. On CyberCat, open the Vet clinic and book a Vet visit.", cat.name))
-            } else if cat.sick {
-                Some(format!("{} is sick. On CyberCat, open the Vet clinic and give Medicine.", cat.name))
-            } else {
-                None
-            }
-        })
-    };
-    view! {
-        column(class="card cat") {
-            if move ||portrait().is_some() {
-                {zgui::elements::image().class("portrait-pixels").src(Signal::derive_local(move ||portrait())).alt(Some("Cat portrait".to_string())).into_view()}
-            } else {
-                box(class="portrait-empty") {}
-            }
-            text(class="name") {{move ||cat().map(|cat|cat.name).unwrap_or_default()}}
-            text(class="hint") {{move ||cat().map(|cat|format!("{}{}{}",cat.stage,if cat.sleeping {" · asleep"} else {""},cat.outfit.filter(|outfit|outfit!="none").map(|outfit|format!(" · {outfit}")).unwrap_or_default())).unwrap_or_default()}}
-            if move ||alert().is_some() {
-                text(class="callout") {{move ||alert().unwrap_or_default()}}
-            }
-            Meter(status=status,index=index,kind=StatKind::Food)
-            Meter(status=status,index=index,kind=StatKind::Play)
-            Meter(status=status,index=index,kind=StatKind::Energy)
-            Meter(status=status,index=index,kind=StatKind::Health)
-            Meter(status=status,index=index,kind=StatKind::Love)
-        }
-    }
-}
-
 /// A stat icon exactly as the board draws it: its bitmap layers in its colours, one square per
 /// board pixel. A vector drawing stays sharp at any size, where a scaled image would be smoothed.
 fn icon_svg(layers: &[design::Layer], stat: [u8; 3]) -> String {
@@ -1216,7 +1169,7 @@ fn icon_svg(layers: &[design::Layer], stat: [u8; 3]) -> String {
     format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {side} {side}\">{body}</svg>")
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum StatKind {
     Food,
     Play,
@@ -1349,6 +1302,7 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
                 link: RwSignal::new_local("Not connected".into()),
                 update_dir: update_dir.clone(),
                 portraits: RwSignal::new_local(portraits.clone()),
+                finds: cats::FindArt::load(),
                 portrait_dir: portrait_dir.clone(),
                 status: RwSignal::new_local(cached_status.clone()),
                 status_file: status_file.clone(),
@@ -1373,6 +1327,7 @@ pub fn run() -> Result<(), zgui::Error> {
         address: RwSignal::new_local(String::new()),
         status: RwSignal::new_local(None),
         link: RwSignal::new_local("Not connected".into()),
+        finds: cats::FindArt::load(),
         ..State::default()
     };
     app()

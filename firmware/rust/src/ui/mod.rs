@@ -1,13 +1,24 @@
-//! The screens, animations and touch handling of Arduino ui.cpp, ported call for call.
-//! Drawing goes through [`Gfx`]: `lcd` writes straight to the screen, the stage area is
-//! rendered a strip at a time into `strip` and pushed, exactly as the Arduino build does.
+//! The device's screens. Drawing goes through [`Gfx`]: `lcd` writes straight to the screen, everything
+//! else is rendered a strip at a time into `strip` and pushed.
+//!
+//! The room is live from 0 to 206; the care deck and tabs below it are redrawn only when they change.
 
+mod deck;
+mod finds;
 mod games;
+mod maze;
 mod menus;
+mod pages;
 mod room;
+mod scenes;
+mod sprites;
 mod touch;
+mod toys;
+mod wishes;
+pub(crate) use wishes::wish_label;
 
 use crate::art::{self, CatPose, PI, lround, pal, rgb};
+use crate::byte_enum;
 use crate::gfx::{Datum, Font, Gfx, Pen, Strip};
 use crate::icons;
 use crate::math::{cosf, fabsf, sinf};
@@ -73,21 +84,18 @@ pub(crate) use text;
 // 240 x 320 portrait layout
 pub(crate) const W: i32 = 240;
 const HEADER_H: i32 = 34;
-const CLOCK_X: i32 = 95;
-const OPTIONS_X: i32 = 180;
 const HEADER_CLOCK_SCALE: f32 = 0.48;
 const NAME_TAG_H: i32 = 11;
 const NAME_TAG_PADDING: i32 = 8;
 const APP_ROW_Y: i32 = 36;
-const WIFI_ROW_Y: i32 = 67;
-const CALIBRATE_ROW_Y: i32 = 98;
-const BACKLIGHT_ROW_Y: i32 = 129;
-const CLOCK_FORMAT_ROW_Y: i32 = 160;
-const CARE_ROW_Y: i32 = 191;
-const TEST_ROW_Y: i32 = 222;
-const RESET_ROW_Y: i32 = if TEST_BUILD { 253 } else { 222 };
-const SETTINGS_BACK_Y: i32 = 284;
-const SETTINGS_ROW_H: i32 = 28;
+const WIFI_ROW_Y: i32 = 65;
+const CALIBRATE_ROW_Y: i32 = 94;
+const BACKLIGHT_ROW_Y: i32 = 123;
+const CLOCK_FORMAT_ROW_Y: i32 = 152;
+const CARE_ROW_Y: i32 = 181;
+const TEST_ROW_Y: i32 = 210;
+const RESET_ROW_Y: i32 = if TEST_BUILD { 239 } else { 210 };
+const SETTINGS_ROW_H: i32 = 26;
 const LIGHT_CONTROL_H: i32 = 36;
 const TEST_TAB_Y: i32 = 41;
 const TEST_CAT_Y: i32 = 74;
@@ -99,9 +107,12 @@ const LIGHT_CONTROL_GAP: i32 = 42;
 const LIGHT_BUTTON_W: i32 = 44;
 const BACK_ROW_Y: i32 = 268;
 const OPTION_ROW_H: i32 = 48;
-const STATS_Y: i32 = 38;
-const STAGE_Y: i32 = 63;
-const STAGE_H: i32 = 262 - STAGE_Y;
+const STAGE_Y: i32 = 0;
+const STAGE_H: i32 = 206;
+const NAV_Y: i32 = 268;
+// Games keep their own title band above and buttons below.
+const PLAY_Y: i32 = 63;
+const PLAY_H: i32 = 199;
 const ROOM_FLOOR_Y: i32 = STAGE_H - 27;
 const ROOM_GROUND_SHIFT: i32 = ROOM_FLOOR_Y - 144;
 const WINDOW_Y: i32 = 35 + ROOM_GROUND_SHIFT * 3 / 4;
@@ -117,20 +128,15 @@ const BTN_W: i32 = 72;
 const BTN_X: [i32; 3] = [6, 84, 162];
 
 const CAT_X: i32 = 120;
-const FLOOR_Y: i32 = STAGE_H - 14;
+const FLOOR_Y: i32 = PLAY_H - 14;
 const PERCH_HEIGHT: i32 = 48;
 const POST_SCRATCH_MS: u32 = 3100;
 const POST_STANDOFF: i32 = 20;
-const ROOMS_W: i32 = 66;
-const SHOP_X: i32 = 170;
-const ITEMS_X: i32 = 109;
-const HUD_H: i32 = 30;
+/// Below the name and clock chips.
+const CHIPS_H: i32 = 40;
+const BOX_X: i32 = 196;
 const SHOP_ROW_Y: i32 = 70;
 const SHOP_ROW_GAP: i32 = 53;
-const GAME_ROW_Y: i32 = 42;
-const GAME_ROW_GAP: i32 = 36;
-const GAME_ROW_H: i32 = 33;
-const GAME_COUNT: i32 = 6;
 const ITEM_ROW_Y: i32 = 64;
 const ITEM_ROW_GAP: i32 = 37;
 const ITEM_ROW_H: i32 = 33;
@@ -141,6 +147,7 @@ const SPARE_ENTRY: i8 = -1;
 const INVITE_ENTRY: i8 = -2;
 const NAME_Y: i32 = 44;
 const NAME_H: i32 = 36;
+const PROFILE_H: i32 = 199;
 const PROFILE_Y: i32 = 82;
 const PROFILE_GAP: i32 = 23;
 const PROFILE_ROW_H: i32 = 21;
@@ -149,8 +156,6 @@ const KEY_W: i32 = 38;
 const KEY_H: i32 = 34;
 const KEYS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ <";
 const TOY_ITEMS: [&str; 3] = ["Laser pointer", "Feather wand", "Toy ball"];
-const SERVICE_ITEMS: [&str; 3] = ["Rename cat", "Shelter", "Spare room"];
-const SHOP_TABS: [i32; 5] = [4, 49, 125, 177, 238];
 const TOY_PURCHASES: [Purchase; 3] = [Purchase::Laser, Purchase::Feather, Purchase::Ball];
 const DECOR_ITEMS: [&str; 12] = [
     "Window perch",
@@ -166,23 +171,22 @@ const DECOR_ITEMS: [&str; 12] = [
     "Succulent",
     "Flowering pot",
 ];
-const CLOTHES_ITEMS: [&str; 7] = [
-    "Remove outfit",
+const CLOTHES_ITEMS: [&str; Outfit::COUNT as usize] = [
+    "",
     "Blue bandana",
     "Pink bow",
     "Red scarf",
     "Bell collar",
     "Green vest",
     "Knit cap",
+    "The crown",
+    "Raincoat",
+    "Striped sweater",
+    "A flower",
+    "Party hat",
 ];
-const CLOTHES_ROW_GAP: i32 = 22;
-const CLOTHES_ROW_H: i32 = 21;
-const STORE_ROW_Y: i32 = 90;
-const STORE_ROW_GAP: i32 = 31;
-const STORE_ROW_H: i32 = 27;
-const FURNITURE_ROWS: i32 = 5;
-const PAINT_ENTRY: i32 = Decor::COUNT as i32;
-const FURNITURE_PAGES: i32 = (PAINT_ENTRY + FURNITURE_ROWS) / FURNITURE_ROWS;
+const OUTFIT_SHORT: [&str; Outfit::COUNT as usize] =
+    ["", "Bandana", "Bow", "Scarf", "Bell", "Vest", "Cap", "Crown", "Raincoat", "Sweater", "Flower", "Party"];
 const ROOM_PAINTS: [u16; 6] = [
     rgb(198, 228, 250),
     rgb(220, 204, 241),
@@ -192,9 +196,21 @@ const ROOM_PAINTS: [u16; 6] = [
     rgb(224, 222, 206),
 ];
 const PAINT_NAMES: [&str; 6] = ["Sky", "Lilac", "Sage", "Peach", "Rose", "Oat"];
+const TOOLS: [Tool; 5] = [Tool::Hands, Tool::Brush, Tool::Laser, Tool::Feather, Tool::Ball];
 const TOOL_NAMES: [&str; 5] = ["Hands", "Brush", "Laser", "Feather", "Ball"];
 const HUNT_MS: u32 = 15000;
+const COUNTDOWN_MS: u32 = 1800;
+/// A catch this soon after the last one keeps the combo going.
+const COMBO_MS: u32 = 1400;
 const FISH_CATCH_MS: u32 = 25000;
+const FISH_WIND_MS: u32 = 9000;
+const FISH_STORM_MS: u32 = 17000;
+/// Catches in a row that start a rush.
+const FISH_ROW: u8 = 6;
+/// A gull crosses from here on and takes the first fish it meets.
+const GULL_FROM_MS: u32 = 10000;
+const GULL_MS: u32 = 2600;
+const GULL_Y: i32 = 92;
 const RALLY_GOAL: i32 = 8;
 const RALLY_MISS_LIMIT: i32 = 3;
 const RALLY_PAWS_Y: i32 = 127;
@@ -209,161 +225,32 @@ const TREAT_LINE_Y: i32 = 121;
 
 const BOARD_W: i32 = 9;
 const BOARD_H: i32 = 7;
-const TILE: i32 = 22;
+const TILE: i32 = 26;
 const BOARD_X: i32 = (W - BOARD_W * TILE) / 2;
 const BOARD_Y: i32 = 34;
 const BOARD_STEP_MS: u32 = 140;
-const MAZES: [[&str; 11]; 8] = [
-    [
-        "###############",
-        "#   #         #",
-        "### # # ##### #",
-        "# # # #     # #",
-        "# # # ##### # #",
-        "# # #     # # #",
-        "# # # ##### # #",
-        "#G  # #   # # #",
-        "# ##### # # # #",
-        "#       #   #@#",
-        "###############",
-    ],
-    [
-        "###############",
-        "# #     #  G  #",
-        "# # ### ### # #",
-        "#   #@#     # #",
-        "##### ####### #",
-        "#     #     # #",
-        "# ##### ### # #",
-        "#     #   #   #",
-        "# ### ### #####",
-        "#   #         #",
-        "###############",
-    ],
-    [
-        "###############",
-        "#   #     #  @#",
-        "### # ### # ###",
-        "#   #   # #   #",
-        "# ##### # ### #",
-        "# #   # # #   #",
-        "# # # # # # ###",
-        "#   # # # #   #",
-        "##### # # ### #",
-        "#    G  #     #",
-        "###############",
-    ],
-    [
-        "###############",
-        "# #      G  # #",
-        "# ####### # # #",
-        "# #       #   #",
-        "# # ######### #",
-        "#   #       # #",
-        "##### ##### # #",
-        "#     #   #   #",
-        "# ####### #####",
-        "#            @#",
-        "###############",
-    ],
-    [
-        "###############",
-        "#       #     #",
-        "####### # ### #",
-        "#   #   # #   #",
-        "# ### ### # ###",
-        "# #   #   # #@#",
-        "# # ### ### # #",
-        "#G  #   # # # #",
-        "# ### ### # # #",
-        "#     #       #",
-        "###############",
-    ],
-    [
-        "###############",
-        "# #  G  #     #",
-        "# ### # ##### #",
-        "#     #       #",
-        "############# #",
-        "#         #   #",
-        "# ### ### # ###",
-        "# #   #@  # # #",
-        "# # ####### # #",
-        "# #           #",
-        "###############",
-    ],
-    [
-        "###############",
-        "# #           #",
-        "# ########### #",
-        "#            G#",
-        "############# #",
-        "#@#         # #",
-        "# # ##### ### #",
-        "# # #     #   #",
-        "# # # ##### ###",
-        "#   #         #",
-        "###############",
-    ],
-    [
-        "###############",
-        "#   #         #",
-        "### # ####### #",
-        "# # #     #@# #",
-        "# # ##### # # #",
-        "# #   # # # # #",
-        "# ### # # # # #",
-        "# #   #     # #",
-        "# # ######### #",
-        "#  G          #",
-        "###############",
-    ],
-];
-const TOY_PUZZLES: [[&str; 7]; 3] = [
-    [
-        "#########",
-        "#       #",
-        "# .   . #",
-        "#  B B  #",
-        "#       #",
-        "#   @   #",
-        "#########",
-    ],
-    [
-        "#########",
-        "#       #",
-        "#  .    #",
-        "# B # B #",
-        "#    .  #",
-        "#   @   #",
-        "#########",
-    ],
-    [
-        "#########",
-        "#       #",
-        "#   B . #",
-        "#  # #  #",
-        "# . B   #",
-        "#   @   #",
-        "#########",
-    ],
-];
 const POUNCE_MS: u32 = 640;
 const IDLE_CLOCK_MS: u32 = 120000;
-const CLOCK_GLIDE_MS: u32 = 1600;
-const CLOCK_WAKE_MS: u32 = 900;
+const CLOCK_FADE_MS: u32 = 900;
+const PEEK_MS: u32 = 5000;
+const WAKE_HOLD_MS: u32 = 1000;
+const MOMENT_MS: u32 = 60_000;
+const VISITOR_MS: u32 = 14_000;
 const SOCIAL_APPROACH_MS: u32 = 1100;
 const SOCIAL_SCENE_MS: u32 = 3600;
 const SLEEP_POSE_MS: u32 = 13000;
 const SLEEP_ROLL_MS: u32 = 1400;
 
-const BG: u16 = pal::PAPER;
-const HEADER_BG: u16 = rgb(62, 52, 84);
-const BAR_BG: u16 = rgb(230, 222, 210);
+// Pages, panels and the deck are a middle tone: ink on BG and tiles, cream on buttons and bars.
+const BG: u16 = rgb(200, 187, 208);
+const HEADER_BG: u16 = rgb(78, 66, 106);
+const BUTTON: u16 = rgb(106, 90, 142);
+const CREAM: u16 = rgb(244, 235, 224);
+const BAR_BG: u16 = rgb(164, 150, 178);
 const FLOOR_DAY: u16 = rgb(236, 214, 182);
 const WALL_NIGHT: u16 = rgb(38, 42, 86);
 const FLOOR_NIGHT: u16 = rgb(66, 58, 92);
-const BTN_COLOR: [u16; 3] = [rgb(250, 190, 70), rgb(110, 200, 120), rgb(120, 140, 230)];
+const BTN_COLOR: [u16; 3] = [rgb(232, 164, 76), rgb(112, 186, 124), rgb(132, 146, 222)];
 
 // Render into one strip while the panel sends the previous strip using DMA.
 #[cfg(target_os = "none")]
@@ -707,30 +594,23 @@ fn color_cat(pose: &mut CatPose, coat: Coat, features: CatFeatures) {
     pose.fluffy = features.body == BodyType::Fluffy;
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Coat, features, clothes and the vet's cone of a cat in the household.
+fn dress_cat(pose: &mut CatPose, pet: &Pet, cat: u8) {
+    color_cat(pose, pet.coat(cat), pet.features(cat));
+    pose.worn = pet.worn(cat);
+    pose.cone = pet.wears_cone(cat);
+}
+
 fn draw_shop_preview(
     g: &mut Gfx,
     x: i32,
     y: i32,
     item: i32,
     furniture: bool,
-    clothes: bool,
-    coat: Coat,
-    features: CatFeatures,
 ) {
     let wood = rgb(199, 153, 108);
     let leaf = rgb(115, 184, 140);
     let blue = rgb(105, 176, 227);
-    if clothes {
-        let mut pose = CatPose {
-            scale: 0.19,
-            outfit: item as u8,
-            ..CatPose::default()
-        };
-        color_cat(&mut pose, coat, features);
-        art::draw_cat_sitting(g, x, y + 9, &pose);
-        return;
-    }
     if furniture {
         match Decor::from(item as u8) {
             Decor::Perch => {
@@ -792,7 +672,7 @@ fn draw_shop_preview(
             }
             Decor::Succulent => {
                 for dx in [-4i32, 0, 4] {
-                    g.fill_ellipse(x + dx, y - (dx - 3).abs(), 3, 6, rgb(104, 171, 144));
+                    g.fill_ellipse(x + dx, y - 3 + dx.abs() / 2, 3, 6, rgb(104, 171, 144));
                 }
                 g.fill_round_rect(x - 6, y + 3, 13, 7, 2, blue);
             }
@@ -849,9 +729,11 @@ fn format_clock(minute: Option<i32>, twelve_hour: bool) -> (Text<6>, &'static st
     )
 }
 
-fn draw_lcd_clock(target: &mut Gfx, clock: &str, period: &str, x: i32, y: i32, scale: f32) {
-    let on = rgb(245, 248, 225);
-    let shadow = rgb(39, 43, 49);
+/// `show` fades the digits in from `ground`.
+#[allow(clippy::too_many_arguments)]
+fn draw_lcd_clock(target: &mut Gfx, clock: &str, period: &str, x: i32, y: i32, scale: f32, ground: u16, show: f32) {
+    let on = blend(ground, rgb(245, 248, 225), show);
+    let shadow = blend(ground, rgb(39, 43, 49), show);
     const SEGMENTS: [[i32; 4]; 7] = [
         [4, -20, 19, -20],
         [23, -16, 23, -4],
@@ -997,8 +879,7 @@ pub fn render_cat_portrait(target: &mut Gfx, pet: &Pet, cat: u8, top: i32) {
         scale: cat_scale(pet.stage_of(cat)),
         ..CatPose::default()
     };
-    color_cat(&mut pose, pet.coat(cat), pet.features(cat));
-    pose.outfit = pet.outfit(cat) as u8;
+    dress_cat(&mut pose, pet, cat);
     pose.eyes = if pet.sleeping_cat(cat) {
         art::Eyes::Closed
     } else {
@@ -1035,13 +916,13 @@ pub enum Mode {
     FishCatch,
     Maze,
     ToyPuzzle,
+    Levels,
     YarnRally,
     TreatTeam,
     Care,
     Paint,
     PlaceDecor,
     Profile,
-    Clinic,
     InviteGuest,
     Shelter,
     Rehome,
@@ -1049,11 +930,15 @@ pub enum Mode {
     Backlight,
     Test,
     AppDownload,
+    Scene,
+    Dress,
+    Finds,
+    Shelf,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hit {
-    None = -1,
+    None,
     Feed,
     PlayBtn,
     Sleep,
@@ -1080,6 +965,11 @@ enum Hit {
     ClockFormat,
     Test,
     AppDownload,
+    Status,
+    Bubble,
+    Box,
+    Shelf,
+    Fallen,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1099,9 +989,8 @@ enum Tool {
     Ball,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-enum Wish {
-    #[default]
+// Saved as a number in CatLife, so new wishes go last. Clothes follow Outfit's order.
+byte_enum!(Wish {
     None,
     Brush,
     Play,
@@ -1112,18 +1001,23 @@ enum Wish {
     Bright,
     Dark,
     Ball,
-    Clothes,
     Feather,
     Laser,
     PlayWithCat,
-    RemoveClothes,
+    Eat,
+    Toy,
     Bandana,
     Bow,
     Scarf,
     Bell,
     Vest,
     Cap,
-}
+    Crown,
+    Raincoat,
+    Sweater,
+    Flower,
+    PartyHat
+});
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ShopTab {
@@ -1131,6 +1025,7 @@ enum ShopTab {
     Furniture,
     Clothes,
     Services,
+    Finds,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -1193,20 +1088,27 @@ impl BacklightSettings {
 }
 
 #[derive(Clone, Copy, Default)]
-struct IdleClockLayout {
-    progress: f32,
-    size: f32,
-    x: i32,
-    y: i32,
-    text: Text<6>,
-    period: &'static str,
-}
-
-#[derive(Clone, Copy, Default)]
 struct FallingItem {
     born: u32,
-    x: i32,
-    boot: bool,
+    x: f32,
+    y: f32,
+    speed: f32,
+    sway: f32,
+    kind: Drop,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Drop {
+    #[default]
+    Fish,
+    /// Quick and swinging, worth two.
+    Minnow,
+    Gold,
+    Boot,
+    /// Stings.
+    Jelly,
+    /// Slows time.
+    Bubble,
 }
 
 #[derive(Clone, Copy)]
@@ -1236,6 +1138,7 @@ struct Rally {
     other: u8,
     hits: u8,
     misses: u8,
+    endless: bool,
     balls: [RallyBall; 2],
     hit_at: [u32; 2],
 }
@@ -1251,6 +1154,9 @@ struct TreatTeam {
     chicken: u8,
     first_lane: u8,
     caught_lanes: u8,
+    /// Lanes with a quick gold treat, worth three and free to miss.
+    gold: u8,
+    endless: bool,
     swapped: bool,
     swapping: bool,
     drop_at: [u32; 2],
@@ -1258,14 +1164,8 @@ struct TreatTeam {
     resolved_at: [u32; 2],
 }
 
-const MAZE_W: usize = 15;
-const MAZE_H: usize = 11;
-
-#[derive(Clone, Copy, Default)]
-struct ToyMove {
-    cat: i8,
-    pushed: bool,
-}
+const MAZE_W: usize = 13;
+const MAZE_H: usize = 9;
 
 #[derive(Clone, Copy, Default)]
 struct NameTag {
@@ -1370,13 +1270,28 @@ impl Pounce {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BugKind {
+    Ladybug,
+    Bee,
+    Butterfly,
+}
+
+/// What the card after a round shows.
+#[derive(Clone, Copy, Default)]
+struct RoundResult {
+    title: &'static str,
+    score: u8,
+    coins: u8,
+    record: bool,
+}
+
 #[derive(Clone, Copy)]
 struct Bug {
     born: u32,
     x: i32,
     y: i32,
-    scale: f32,
-    bee: bool,
+    kind: BugKind,
     live: bool,
 }
 
@@ -1386,8 +1301,7 @@ impl Default for Bug {
             born: 0,
             x: 0,
             y: 0,
-            scale: 1.0,
-            bee: false,
+            kind: BugKind::Ladybug,
             live: false,
         }
     }
@@ -1402,6 +1316,32 @@ pub struct Ui<'a> {
     pub settings_changed: bool,
 
     mode: Mode,
+    scene: scenes::Scene,
+    scene_at: u32,
+    scene_step: u8,
+    scene_text: &'static str,
+    tests_done: u8,
+    toast: Text<40>,
+    toast_gold: bool,
+    toast_at: u32,
+    status: Option<deck::Status>,
+    bubble: Option<deck::Bubble>,
+    shown_deck: Option<deck::DeckState>,
+    shown_nav: Option<deck::NavState>,
+    profile_page: u8,
+    shop_page: u8,
+    finds_page: u8,
+    shelf_place: u8,
+    dress_tab: u8,
+    gold_at: [u32; N],
+    wish_paid: u8,
+    leap: scenes::Leap,
+    peek_at: u32,
+    down_at: u32,
+    next_moment: u32,
+    fall_at: u32,
+    visitor_at: u32,
+    visitor_find: u8,
     test_tab: u8,
     test_other: u8,
     seen_revision: u32,
@@ -1409,53 +1349,39 @@ pub struct Ui<'a> {
     over_since: u32,
     grudge_until: u32,
     proud_until: u32,
-    shown_sick: bool,
-    shown_pct: [i8; 5],
-    shown_header: Text<24>,
     pub clock_12_hour: bool,
     shown_minute: Option<Option<i32>>,
-    last_clock_check: u32,
     idle_clock_at: u32,
-    idle_clock_exit_at: u32,
-    idle_clock_exit_from: f32,
-    idle_clock_framed: bool,
+    clock_ground: u16,
     feedback_cat: u8,
-    last_energy: i32,
     last_love: i32,
-    energy_delta: i32,
     love_delta: i32,
     feedback_at: u32,
-    shown_sleeping: bool,
     name_return: Mode,
     shop_tab: ShopTab,
-    furniture_page: u8,
     placing_decor: Decor,
     decor_preview_x: i32,
-    falling: [FallingItem; 4],
+    falling: [FallingItem; 10],
+    gull_at: u32,
+    /// The gull carries a fish, or is done.
+    gull_fed: bool,
+    fish_row: u8,
+    fish_rush_until: u32,
+    fish_slow_until: u32,
     next_drop: u32,
     fish_frame: u32,
-    fish_stun_until: u32,
     fish_score: u8,
     fish_target: i32,
     rally: Rally,
     duo_difficulty: [DuoDifficulty; 2],
     treats: TreatTeam,
-    board: [[u8; MAZE_W]; MAZE_H],
-    maze_seen: [[bool; MAZE_W]; MAZE_H],
-    mouse_tile: i16,
-    mouse_run: [i16; 4],
-    mouse_run_length: u8,
-    mouse_bursts: u8,
+    maze: maze::Maze,
+    squeak_at: u32,
+    squeak_tile: i16,
+    toys: toys::ToyGame,
     toy_hold_stopped: bool,
-    toy_rolling_to: i8,
-    toy_undo: [ToyMove; 64],
-    toy_undo_count: u8,
-    maze_layout: i8,
-    toy_layout: i8,
+    levels_page: u8,
     queued_tile: i16,
-    board_mirror: bool,
-    board_cat: i16,
-    board_from: i16,
     board_move_at: u32,
     board_complete_at: u32,
     board_blocked_until: u32,
@@ -1464,8 +1390,6 @@ pub struct Ui<'a> {
     shelter_selection: i8,
     rehome_page: u8,
     rehome_cat: u8,
-    percent_meter: i8,
-    percent_until: u32,
     name_draft: Text<NAME_CAPACITY>,
     room_cat: u8,
     room_light: [bool; N],
@@ -1481,8 +1405,6 @@ pub struct Ui<'a> {
     visiting: bool,
     name_tags: [NameTag; N],
     social: Social,
-    family_notice_at: u32,
-    birth_notice: bool,
     social_at: u32,
     next_social_at: u32,
     social_from: f32,
@@ -1539,7 +1461,6 @@ pub struct Ui<'a> {
     brush_stroke_x: i32,
     brush_stroke_y: i32,
     wishes: [Wish; N],
-    visit_target: [u8; N],
     wish_at: [u32; N],
     wish_done_at: u32,
     balls: [RoomBall; N],
@@ -1561,13 +1482,20 @@ pub struct Ui<'a> {
     hunt_pounce: Pounce,
 
     hunt_start: u32,
-    bugs: [Bug; 3],
+    /// Three to catch, then three bees.
+    bugs: [Bug; 6],
     hunt_target: i32,
     next_bug_at: u32,
+    next_bee_at: u32,
     hunt_cat_x: f32,
     catch_at: u32,
     catch_x: i32,
     catch_y: i32,
+    catch_points: i8,
+    combo: u8,
+    stun_until: u32,
+    butterfly_at: u32,
+    result: RoundResult,
     hunt_paid: bool,
     caught: u8,
 
@@ -1594,6 +1522,32 @@ impl<'a> Ui<'a> {
             request: Request::None,
             settings_changed: false,
             mode: Mode::Play,
+            scene: scenes::Scene::None,
+            scene_at: 0,
+            scene_step: 0,
+            scene_text: "",
+            tests_done: 0,
+            toast: Text::new(),
+            toast_gold: false,
+            toast_at: 0,
+            status: None,
+            bubble: None,
+            shown_deck: None,
+            shown_nav: None,
+            profile_page: 0,
+            shop_page: 0,
+            finds_page: 0,
+            shelf_place: 0,
+            dress_tab: 0,
+            gold_at: [0; N],
+            wish_paid: 0,
+            leap: scenes::Leap { kind: 0, at: 0 },
+            peek_at: 0,
+            down_at: 0,
+            next_moment: 0,
+            fall_at: 0,
+            visitor_at: 0,
+            visitor_find: 0,
             test_tab: 0,
             test_other: 0,
             seen_revision: 0,
@@ -1601,53 +1555,38 @@ impl<'a> Ui<'a> {
             over_since: 0,
             grudge_until: 0,
             proud_until: 0,
-            shown_sick: false,
-            shown_pct: [-1; 5],
-            shown_header: Text::new(),
             clock_12_hour: false,
             shown_minute: None,
-            last_clock_check: 0,
             idle_clock_at: 0,
-            idle_clock_exit_at: 0,
-            idle_clock_exit_from: 1.0,
-            idle_clock_framed: false,
+            clock_ground: BG,
             feedback_cat: 255,
-            last_energy: 0,
             last_love: 0,
-            energy_delta: 0,
             love_delta: 0,
             feedback_at: 0,
-            shown_sleeping: false,
             name_return: Mode::Options,
             shop_tab: ShopTab::Toys,
-            furniture_page: 0,
             placing_decor: Decor::Perch,
             decor_preview_x: 104,
-            falling: [FallingItem::default(); 4],
+            falling: [FallingItem::default(); 10],
+            gull_at: 0,
+            gull_fed: false,
+            fish_row: 0,
+            fish_rush_until: 0,
+            fish_slow_until: 0,
             next_drop: 0,
             fish_frame: 0,
-            fish_stun_until: 0,
             fish_score: 0,
             fish_target: 120,
             rally: Rally::default(),
             duo_difficulty: [DuoDifficulty::Normal; 2],
             treats: TreatTeam::default(),
-            board: [[0; MAZE_W]; MAZE_H],
-            maze_seen: [[false; MAZE_W]; MAZE_H],
-            mouse_tile: -1,
-            mouse_run: [0; 4],
-            mouse_run_length: 0,
-            mouse_bursts: 0,
+            maze: maze::Maze::EMPTY,
+            squeak_at: 0,
+            squeak_tile: 0,
+            toys: toys::ToyGame::new(0),
             toy_hold_stopped: false,
-            toy_rolling_to: -1,
-            toy_undo: [ToyMove::default(); 64],
-            toy_undo_count: 0,
-            maze_layout: -1,
-            toy_layout: -1,
+            levels_page: 0,
             queued_tile: -1,
-            board_mirror: false,
-            board_cat: 0,
-            board_from: 0,
             board_move_at: 0,
             board_complete_at: 0,
             board_blocked_until: 0,
@@ -1656,8 +1595,6 @@ impl<'a> Ui<'a> {
             shelter_selection: -1,
             rehome_page: 0,
             rehome_cat: 0,
-            percent_meter: -1,
-            percent_until: 0,
             name_draft: Text::new(),
             room_cat: 0,
             room_light: [false; N],
@@ -1673,8 +1610,6 @@ impl<'a> Ui<'a> {
             visiting: false,
             name_tags: [NameTag::default(); N],
             social: Social::None,
-            family_notice_at: 0,
-            birth_notice: false,
             social_at: 0,
             next_social_at: 0,
             social_from: 0.0,
@@ -1727,7 +1662,6 @@ impl<'a> Ui<'a> {
             brush_stroke_x: 0,
             brush_stroke_y: 0,
             wishes: [Wish::None; N],
-            visit_target: [0; N],
             wish_at: [0; N],
             wish_done_at: 0,
             balls: [RoomBall::default(); N],
@@ -1748,13 +1682,19 @@ impl<'a> Ui<'a> {
             laser_pounces: [Pounce::default(); N],
             hunt_pounce: Pounce::default(),
             hunt_start: 0,
-            bugs: [Bug::default(); 3],
+            bugs: [Bug::default(); 6],
             hunt_target: -1,
             next_bug_at: 0,
+            next_bee_at: 0,
             hunt_cat_x: 120.0,
             catch_at: 0,
             catch_x: 0,
             catch_y: 0,
+            catch_points: 0,
+            combo: 0,
+            stun_until: 0,
+            butterfly_at: 0,
+            result: RoundResult::default(),
             hunt_paid: false,
             caught: 0,
             backlight: BacklightSettings::default(),
@@ -1795,7 +1735,7 @@ impl<'a> Ui<'a> {
             Mode::BugHunt => [i32::from(self.caught), 0, 0],
             Mode::FishCatch => [i32::from(self.fish_score), 0, 0],
             Mode::Maze | Mode::ToyPuzzle => [
-                i32::from(self.board_cat),
+                if self.mode == Mode::Maze { i32::from(self.maze.cat) } else { i32::from(self.toys.board.now.cat) },
                 i32::from(self.board_complete_at != 0),
                 0,
             ],
@@ -1876,12 +1816,14 @@ impl<'a> Ui<'a> {
             self.backlight = backlight;
             self.saved_backlight = backlight;
         }
+        self.pet.night = [self.saved_backlight.start, self.saved_backlight.end];
         self.clock_12_hour = clock_12_hour;
     }
 
     pub fn begin(&mut self) {
         self.last_touch = millis();
         self.other_walk_at = self.last_touch;
+        self.begin_wishes(self.last_touch);
         self.enter_room(self.pet.selected(), -1);
         self.last_walk = self.last_touch;
         self.room_frame = self.last_touch;
@@ -1918,7 +1860,7 @@ impl<'a> Ui<'a> {
         self.lcd.fill_rect(0, 195, W, 55, BG);
         self.lcd.set_font(Font::Font2);
         self.lcd.set_text_datum(Datum::MiddleCenter);
-        self.lcd.set_text_color(if result >= 3 { theme::CRITICAL } else { theme::INK });
+        self.lcd.set_text_color(if result >= 3 { deck::WINE } else { theme::INK });
         let message = match result {
             1 => "Connecting...",
             2 => "Wi-Fi connected",
@@ -1928,6 +1870,13 @@ impl<'a> Ui<'a> {
         };
         self.lcd.draw_string(message, W / 2, 220);
         self.lcd.sink.flush();
+    }
+
+    /// The clock fades in from `ground`, the color already on screen.
+    fn start_clock(&mut self, now: u32, ground: u16) {
+        self.clock_ground = ground;
+        self.idle_clock_at = now.max(1);
+        self.shown_minute = None;
     }
 
     pub fn update(&mut self, touch: Option<(i32, i32)>) {
@@ -1965,29 +1914,14 @@ impl<'a> Ui<'a> {
             return; // the Arduino build restarts on the spot
         }
         let now = millis();
-        if self.idle_clock_exit_at != 0
-            && now.wrapping_sub(self.idle_clock_exit_at) >= CLOCK_WAKE_MS
-        {
-            self.idle_clock_at = 0;
-            self.idle_clock_exit_at = 0;
-            self.redraw_all();
-        }
-
-        if self.mode == Mode::Play
-            && !self.touching
-            && self.idle_clock_at == 0
-            && now.wrapping_sub(self.last_touch) >= IDLE_CLOCK_MS
-            && time() >= CLOCK_SET
-        {
-            self.idle_clock_at = now;
-            self.idle_clock_framed = false;
-        }
-        if self.idle_clock_at == 0
-            && matches!(self.mode, Mode::Play | Mode::BugHunt | Mode::FishCatch)
-            && now.wrapping_sub(self.last_clock_check) >= 1000
-        {
-            self.last_clock_check = now;
-            self.draw_clock(false);
+        if self.mode == Mode::Play && !self.touching {
+            let idle = now.wrapping_sub(self.last_touch) >= IDLE_CLOCK_MS;
+            if idle && self.pet.evening(0) && !self.pet.life().bedded {
+                self.pet.go_to_bed(); // forgotten cats turn in by themselves
+            }
+            if self.idle_clock_at == 0 && (self.pet.life().in_bed || (idle && time() >= CLOCK_SET)) {
+                self.start_clock(now, BG);
+            }
         }
 
         let over_limit = crate::companion::phone_over_limit(now);
@@ -2008,6 +1942,12 @@ impl<'a> Ui<'a> {
             self.pet.phone_sulk(owed);
             self.hold_grudge(owed.saturating_mul(30_000), now);
         }
+        if let Some(minutes) = crate::companion::take_utc_offset() {
+            self.pet.set_offset_minutes(minutes);
+        }
+        while let Some((day, kept)) = crate::companion::take_phone_day() {
+            self.pet.report_day(day, kept);
+        }
         let good = crate::companion::take_good_reports();
         if good != 0 {
             self.ease_grudge(good.saturating_mul(GOOD_APP_GRUDGE_MS), now);
@@ -2017,13 +1957,6 @@ impl<'a> Ui<'a> {
         }
 
         if self.mode == Mode::Play {
-            if self.percent_meter >= 0 && now.wrapping_sub(self.percent_until) as i32 >= 0 {
-                self.shown_pct[self.percent_meter as usize] = -1;
-                self.percent_meter = -1;
-                if self.idle_clock_at == 0 {
-                    self.draw_stats(false);
-                }
-            }
             self.track_feedback(now);
             if crate::companion::take_phone_goal() {
                 self.pet.cheer(GOAL_LOVE);
@@ -2050,18 +1983,8 @@ impl<'a> Ui<'a> {
                     }
                 }
                 self.seen_revision = self.pet.revision();
-                if self.idle_clock_at == 0 {
-                    self.draw_header(false);
-                    self.draw_stats(false);
-                    if self.pet.sleeping() != self.shown_sleeping {
-                        self.draw_buttons();
-                    }
-                }
             }
             if self.pressed_btn >= 0 && now > self.pressed_until {
-                if self.idle_clock_at == 0 {
-                    self.draw_button(self.pressed_btn as i32, false);
-                }
                 self.pressed_btn = -1;
             }
             let settling = if self.pet.sleeping() {
@@ -2078,9 +2001,9 @@ impl<'a> Ui<'a> {
                 && (now.wrapping_sub(self.other_walk_at) < 1450
                     || self.laser_pounces[other].active()
                     || self.reactions[other].kind != Reaction::None);
-            let gliding = self.idle_clock_exit_at != 0
-                || (self.idle_clock_at != 0
-                    && now.wrapping_sub(self.idle_clock_at) < CLOCK_GLIDE_MS);
+            let fading = self.idle_clock_at != 0 && now.wrapping_sub(self.idle_clock_at) < CLOCK_FADE_MS;
+            let celebrating = (self.wish_done_at != 0 && now.wrapping_sub(self.wish_done_at) < 1600)
+                || (self.leap.kind != 0 && now.wrapping_sub(self.leap.at) < scenes::LEAP_MS);
             let room = self.room_cat as usize;
             let moving = self.shade_position != (self.room_shade[room] as u8) as f32
                 || self.animation().kind != Reaction::None
@@ -2088,7 +2011,8 @@ impl<'a> Ui<'a> {
                 || rolling
                 || self.walk_blend > 0.0
                 || companion_moving
-                || gliding
+                || fading
+                || celebrating
                 || self.social != Social::None
                 || self.laser_held
                 || self.laser_pounce().active()
@@ -2104,6 +2028,11 @@ impl<'a> Ui<'a> {
                 self.last_frame = now;
                 self.render_stage();
             }
+        } else if self.mode == Mode::Scene {
+            if now.wrapping_sub(self.last_frame) >= ACTIVE_FRAME_MS {
+                self.last_frame = now;
+                self.update_scene(now);
+            }
         } else if matches!(self.mode, Mode::Rooms | Mode::Invite | Mode::InviteGuest)
             && self.pet.revision() != self.seen_revision
         {
@@ -2114,7 +2043,8 @@ impl<'a> Ui<'a> {
             self.draw_bug_hunt(now);
         } else if matches!(self.mode, Mode::Maze | Mode::ToyPuzzle)
             && now.wrapping_sub(self.last_frame) >= ACTIVE_FRAME_MS
-            && (now.wrapping_sub(self.board_move_at) <= self.board_step_ms() + ACTIVE_FRAME_MS
+            && (self.mode == Mode::Maze
+                || now.wrapping_sub(self.board_move_at) <= self.board_step_ms() + ACTIVE_FRAME_MS
                 || self.board_complete_at != 0
                 || self.queued_tile >= 0
                 || self.board_blocked_until != 0)
@@ -2136,7 +2066,11 @@ impl<'a> Ui<'a> {
                     now,
                 );
             }
-            self.draw_board_game(now);
+            if self.mode == Mode::Maze {
+                self.draw_maze(now);
+            } else {
+                self.draw_toys(now);
+            }
         } else if self.mode == Mode::YarnRally
             && now.wrapping_sub(self.last_frame) >= ACTIVE_FRAME_MS
             && (self.rally.phase == DuoPhase::Playing
@@ -2168,206 +2102,23 @@ impl<'a> Ui<'a> {
     // ----------------------------------------------------------------------
 
     fn redraw_all(&mut self) {
-        self.shown_header.clear();
-        self.shown_pct = [-1; 5];
-        self.draw_header(true);
-        self.draw_stats(true);
-        self.draw_buttons();
+        self.shown_deck = None;
+        self.shown_nav = None;
+        self.shown_minute = None;
         self.render_stage();
-    }
-
-    fn draw_header(&mut self, force: bool) {
-        let age = self.pet.age_minutes();
-        let stage = stage_name(self.pet.stage());
-        let info = if age < 60 {
-            text!(24, "{} {}m", stage, age)
-        } else if age < 48 * 60 {
-            text!(24, "{} {}h", stage, age / 60)
-        } else {
-            text!(24, "{} {}d", stage, age / 1440)
-        };
-        if !force && info.as_str() == self.shown_header.as_str() {
-            return;
-        }
-        self.shown_header = info;
-
-        let draw_name = |name: &str, g: &mut Gfx| {
-            g.fill_rect(0, 0, CLOCK_X, HEADER_H, HEADER_BG);
-            g.set_text_color(pal::WHITE);
-            g.set_font(Font::Font2);
-            g.set_text_datum(Datum::MiddleLeft);
-            g.draw_string(name, 8, 9);
-            g.set_text_color(rgb(210, 200, 235));
-            g.draw_string(info.as_str(), 8, 24);
-        };
-        if !force {
-            draw_name(self.pet.name(self.pet.selected()), &mut self.lcd);
-            return;
-        }
-
-        self.present(0, HEADER_H, |ui, g| {
-            g.fill_screen(HEADER_BG);
-            draw_name(ui.pet.name(ui.pet.selected()), g);
-            let button = if ui.pet.test_mode() {
-                rgb(151, 90, 58)
-            } else {
-                rgb(90, 75, 118)
-            };
-            let gear_x = (OPTIONS_X + W - 4) / 2;
-            let gear_y = HEADER_H / 2;
-            g.fill_round_rect(OPTIONS_X, 3, W - OPTIONS_X - 4, HEADER_H - 6, 6, button);
-            if ui.pet.test_mode() {
-                g.set_font(Font::Font2);
-                g.set_text_datum(Datum::MiddleCenter);
-                g.draw_string("TEST", gear_x, gear_y);
-            } else {
-                for i in 0..8 {
-                    let angle = i as f32 * PI / 4.0;
-                    let dx = cosf(angle);
-                    let dy = sinf(angle);
-                    g.draw_wide_line(
-                        (gear_x as f32 + dx * 6.0) as i32,
-                        (gear_y as f32 + dy * 6.0) as i32,
-                        (gear_x as f32 + dx * 9.0) as i32,
-                        (gear_y as f32 + dy * 9.0) as i32,
-                        3.0,
-                        pal::WHITE,
-                    );
-                }
-            }
-            if !ui.pet.test_mode() {
-                g.fill_circle(gear_x, gear_y, 7, pal::WHITE);
-                g.fill_circle(gear_x, gear_y, 3, button);
-            }
-        });
-        self.draw_clock(true);
-    }
-
-    fn draw_clock(&mut self, force: bool) {
-        let minute = local_minute();
-        if !force && self.shown_minute == Some(minute) {
-            return;
-        }
-        self.shown_minute = Some(minute);
-        let (clock, period) = format_clock(minute, self.clock_12_hour);
-        self.lcd
-            .fill_rect(CLOCK_X, 0, OPTIONS_X - CLOCK_X, HEADER_H, HEADER_BG);
-        draw_lcd_clock(
-            &mut self.lcd,
-            clock.as_str(),
-            period,
-            (CLOCK_X + OPTIONS_X) / 2,
-            HEADER_H / 2,
-            HEADER_CLOCK_SCALE,
-        );
-    }
-
-    fn idle_clock_layout(&self, now: u32) -> IdleClockLayout {
-        let elapsed = now.wrapping_sub(self.idle_clock_at);
-        let glide = if self.idle_clock_exit_at != 0 {
-            self.idle_clock_exit_from
-                * (1.0
-                    - 1.0f32.min(
-                        now.wrapping_sub(self.idle_clock_exit_at) as f32 / CLOCK_WAKE_MS as f32,
-                    ))
-        } else {
-            1.0f32.min(elapsed as f32 / CLOCK_GLIDE_MS as f32)
-        };
-        let progress = ease(glide);
-        let (text, period) = format_clock(local_minute(), self.clock_12_hour);
-        IdleClockLayout {
-            progress,
-            size: HEADER_CLOCK_SCALE + 0.80 * progress,
-            x: lround(
-                (CLOCK_X + OPTIONS_X) as f32 * (1.0 - progress) / 2.0 + W as f32 * progress / 2.0,
-            ),
-            y: lround(
-                (HEADER_H / 2) as f32 + (STAGE_Y + STAGE_H / 2 - HEADER_H / 2) as f32 * progress,
-            ),
-            text,
-            period,
-        }
-    }
-
-    // The parts of the idle clock outside the stage: the darkening surround and the clock while it
-    // is still in the header. Once per frame, before the stage is drawn.
-    fn frame_idle_clock(&mut self, now: u32) {
-        let clock = self.idle_clock_layout(now);
-        let surround = rgb(57, 51, 78);
-        if !self.idle_clock_framed || self.idle_clock_exit_at != 0 {
-            self.lcd
-                .fill_rect(0, 0, W, STAGE_Y, blend(HEADER_BG, surround, clock.progress));
-            self.lcd.fill_rect(
-                0,
-                STAGE_Y + STAGE_H,
-                W,
-                320 - STAGE_Y - STAGE_H,
-                blend(BG, surround, clock.progress),
-            );
-            if now.wrapping_sub(self.idle_clock_at) >= CLOCK_GLIDE_MS {
-                self.idle_clock_framed = true;
-            }
-        }
-        if clock.y < STAGE_Y + 29 {
-            self.lcd.set_clip_rect(0, 0, W, STAGE_Y);
-            draw_lcd_clock(
-                &mut self.lcd,
-                clock.text.as_str(),
-                clock.period,
-                clock.x,
-                clock.y,
-                clock.size,
-            );
-            self.lcd.clear_clip_rect();
-        }
-    }
-
-    fn draw_idle_clock(&self, g: &mut Gfx, now: u32) {
-        let clock = self.idle_clock_layout(now);
-        if clock.progress < 0.5 {
-            self.draw_room_hud(g, now);
-        }
-        if clock.progress > 0.55 {
-            let half_width =
-                lround(78.0 * clock.size) + if clock.period.is_empty() { 0 } else { 8 };
-            let half_height = lround(27.0 * clock.size);
-            g.fill_rect_alpha(
-                clock.x - half_width,
-                clock.y - STAGE_Y - half_height,
-                2 * half_width,
-                2 * half_height,
-                lround(92.0 * ease((clock.progress - 0.55) / 0.45)) as u8,
-                rgb(19, 21, 35),
-            );
-        }
-        draw_lcd_clock(
-            g,
-            clock.text.as_str(),
-            clock.period,
-            clock.x,
-            clock.y - STAGE_Y,
-            clock.size,
-        );
     }
 
     fn track_feedback(&mut self, now: u32) {
         let cat = self.pet.selected();
-        let energy = self.pet.stats().energy as i32 / 10;
         let love = self.pet.affection() as i32;
         if cat != self.feedback_cat || now.wrapping_sub(self.feedback_at) >= 2200 {
-            self.energy_delta = 0;
             self.love_delta = 0;
         }
-        if cat == self.feedback_cat {
-            let gain = 0.max(energy - self.last_energy);
-            if gain != 0 || love != self.last_love {
-                self.energy_delta += gain;
-                self.love_delta += love - self.last_love;
-                self.feedback_at = now;
-            }
+        if cat == self.feedback_cat && love != self.last_love {
+            self.love_delta += love - self.last_love;
+            self.feedback_at = now;
         }
         self.feedback_cat = cat;
-        self.last_energy = energy;
         self.last_love = love;
     }
 }

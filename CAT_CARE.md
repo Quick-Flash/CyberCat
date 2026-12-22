@@ -4,7 +4,7 @@ Food measures fullness. When Food drops, the cat gets hungrier. Food, Play, Ener
 
 ## Difficulty settings
 
-Open **Settings → Care difficulty**. The drain control is 20%, 35%, 50%, 75%, or 100%. The gains control is 50%, 75%, 100%, 125%, or 150%. Default is **20% drain and 125% gains**, including after upgrading. Multiply the base rates below by the corresponding setting. Continuous changes average out over multiple minutes; immediate care actions are rounded toward zero to the nearest tenth of a point. Treatment amounts, Love, bond, and stat thresholds stay fixed.
+Open **Setup → Care difficulty**. The drain control is 20%, 35%, 50%, 75%, or 100%. The gains control is 50%, 75%, 100%, 125%, or 150%. Default is **20% drain and 125% gains**, including after upgrading. Multiply the base rates below by the corresponding setting. Continuous changes average out over multiple minutes; immediate care actions are rounded toward zero to the nearest tenth of a point. Treatment amounts, Love, bond, and stat thresholds stay fixed.
 
 ## While the game runs
 
@@ -29,27 +29,31 @@ The game checks Health after updating Food, Play, and Energy on each tick.
 | Food above 50%, Play above 50%, **and** Energy above 40% | +0.3 per minute |
 | Between those thresholds | No change from needs |
 | Illness | Additional −0.2 per minute |
-| Medicine | +25 immediately and clears illness, costs 20 coins |
+| Medicine | +25 when the cat is well again, costs 20 coins for both doses |
+| Rest only | +25 when the cat is well again, free |
 | Vet visit | +45 immediately and clears illness, costs 55 coins |
 
-Illness adds to the normal Health calculation. At the defaults, critical needs cost 0.1 Health per minute, illness adds a 0.04-point loss per minute, and healthy recovery averages +0.375 per minute. A sick cat with all three needs met gains a net **+0.1 Health per minute**. A sick cat with any critical need loses a net **−0.7 per minute**. At 24 hours of illness, only the vet can treat it. The next illness is scheduled roughly 7–8 days after setup, adoption, birth, or successful treatment. A cat with Health below 30% can look unwell from low stats. The clinic treats a scheduled illness, which **Stats** labels separately.
+Illness adds to the normal Health calculation. At the defaults, critical needs cost 0.1 Health per minute, illness adds a 0.04-point loss per minute, and healthy recovery averages +0.375 per minute. A sick cat with all three needs met gains a net **+0.1 Health per minute**. A sick cat with any critical need loses a net **−0.7 per minute**. The next illness is scheduled 14 to 21 days after setup, adoption, birth, or recovery. Every minute with Food below 25%, Play below 20% or Love below 25 brings it two minutes closer. Only one cat is ill at a time.
+
+An illness is a cold, a tummy ache or a sore paw. The second medicine dose is due four hours after the first, and the cat is well four hours after that. Rest alone takes four days. A sore paw left untreated for 24 hours can only be treated by the vet. A cat with Health below 30% can look unwell from low stats. That is not an illness and needs no treatment.
 
 ## Actions and social play at 100% rates
 
 | Action | Immediate effect |
 | --- | --- |
 | New kitten or shelter adoption | Starts at 70 Food, 60 Play, 80 Energy, 90 Health, and 70 Love |
-| Feed | +25 Food, +3 Energy. Costs 8 coins. Cat must be awake and at 90% Food or below |
+| Feed | +25 Food, +3 Energy. Costs 5 coins. Cat must be awake and at 90% Food or below |
 | Successful minigame play bonus | +20 Play, −12 Energy, −6 Food. Cat must be awake and have at least 15% Energy |
 | Pet | +5 Play, +1 Love while awake, at most once every 2 seconds |
 | Brush | +7.5 Play, +1 Love while awake. Shares the 2-second cooldown with petting |
 | Fulfill an active wish | +6 Play, +2 Love in addition to any action effect |
+| Give a box toy | Fun, doubled for the favourite, and +1 Love for the first gift of the day |
 | Start a break after too much interaction | −2 Love and a 12-second break |
 | Keep interacting during a break | −4 Love per penalty, at least 1.5 seconds apart. Restarts the 12-second break |
 | Two cats play on a visit | Each gets +6.5 Play and −3 Energy. Their shared bond gets +6 |
 | Two cats squabble | Each gets −4 Play and −1.8 Energy. Their shared bond gets −8 |
 
-The minigame play bonus requires 5 catches in Bug Hunt, 3 fish in Fish Catch, or a win in Mouse Maze or Toy Tidy. Minigame rewards and wish bonuses are independent of this play bonus. Bug Hunt and Fish Catch can complete an active play wish with at least one catch.
+The minigame play bonus requires 3 points in Bug Hunt or Fish Catch, or a win in Mouse Maze or Toy Tidy. Minigame rewards and wish bonuses are independent of this play bonus. Bug Hunt and Fish Catch can complete an active play wish with at least one catch.
 
 An unattended ball and idle animations have no direct stat effect. Scratching can fulfill an active play wish when you tap the post to send the cat over. Autonomous scratching earns no wish reward. The ball can complete an active play wish if the selected cat responds within 9 seconds of you moving or placing it. A successful feather pounce, a friendly visit, or finishing a board game can also complete a play wish. Winning Yarn Rally or Treat Team earns 4 coins and applies the friendly visit effects to both cats. Petting, brushing, reaching the perch, and putting a cat to sleep can fulfill the corresponding wish. A visit wish is fulfilled by arranging a meeting with the specific cat named in the wish. Love rewards from wishes apply once per wish.
 

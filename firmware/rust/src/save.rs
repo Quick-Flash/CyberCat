@@ -14,6 +14,8 @@ const SAVE_SECTORS: usize = 16;
 pub const SIZE: usize = 2048;
 const BODY: usize = SIZE - 4;
 const CRC: usize = BODY - 4;
+/// Offset of the daily life fields behind the Wi-Fi networks. Older records hold zeros there.
+const LIFE: usize = 114 + 5 * 97;
 const COMMITTED: [u8; 4] = *b"DONE";
 
 #[derive(Clone, Copy)]
@@ -238,6 +240,7 @@ impl Record {
             slot[2..34].copy_from_slice(&entry.ssid);
             slot[34..97].copy_from_slice(&entry.password);
         }
+        house.life.io(&mut Writer(&mut config[LIFE..]));
         let checksum = crc32(&bytes[..CRC]);
         bytes[CRC..BODY].copy_from_slice(&checksum.to_le_bytes());
         bytes[BODY..].copy_from_slice(&COMMITTED);
@@ -294,6 +297,7 @@ impl Record {
                     return None;
                 }
             }
+            house.life.io(&mut Reader(&config[LIFE..]));
         } else if wifi.is_set() {
             networks.remember(wifi);
         }
@@ -431,50 +435,52 @@ fn newer(sequence: u32, previous: u32) -> bool {
     (sequence.wrapping_sub(previous) as i32) > 0
 }
 
-fn scan_block(bytes: &[u8; SIZE]) -> (Option<Record>, u32) {
+#[inline(never)]
+fn decode_any(record: &[u8]) -> Option<Record> {
+    match record.len() {
+        SIZE => Record::decode_payload(record, true),
+        1024 => Record::decode_payload(record, false),
+        _ => Record::decode_legacy(record.try_into().ok()?),
+    }
+}
+
+/// Decodes only to check a record: two households at once do not fit on the board's stack.
+#[inline(never)]
+fn sequence_of(record: &[u8]) -> Option<u32> {
+    decode_any(record).map(|record| record.sequence)
+}
+
+/// Newest record in a block with its sequence number, and how many are damaged.
+fn scan_block(bytes: &[u8; SIZE]) -> (Option<(u32, &[u8])>, u32) {
     if &bytes[..4] == b"CAT5" {
-        let record = Record::decode(bytes);
-        let damaged = u32::from(record.is_none());
-        return (record, damaged);
+        let sequence = sequence_of(bytes);
+        return (sequence.map(|sequence| (sequence, &bytes[..])), u32::from(sequence.is_none()));
     }
 
     // Old 1 KiB records can occupy either half of this 2 KiB block.
-    let mut newest = None;
+    let mut newest: Option<(u32, &[u8])> = None;
     let mut damaged = 0;
     for half in bytes.chunks_exact(1024) {
-        if half.iter().all(|&byte| byte == 0xff) {
-            continue;
-        }
-        if &half[..4] == b"CAT4" {
-            let record = Record::decode_payload(half, false);
-            damaged += u32::from(record.is_none());
-            if let Some(record) = record {
-                if newest
-                    .as_ref()
-                    .is_none_or(|previous: &Record| newer(record.sequence, previous.sequence))
-                {
-                    newest = Some(record);
-                }
+        let size = if &half[..4] == b"CAT4" { 1024 } else { 64 };
+        for record in half.chunks_exact(size) {
+            if record.iter().all(|&byte| byte == 0xff) {
+                continue;
             }
-        } else {
-            for chunk in half.chunks_exact(64) {
-                if chunk.iter().all(|&byte| byte == 0xff) {
-                    continue;
+            match sequence_of(record) {
+                Some(sequence) if newest.is_none_or(|(previous, _)| newer(sequence, previous)) => {
+                    newest = Some((sequence, record));
                 }
-                if let Some(record) = Record::decode_legacy(chunk.try_into().unwrap()) {
-                    if newest
-                        .as_ref()
-                        .is_none_or(|previous: &Record| newer(record.sequence, previous.sequence))
-                    {
-                        newest = Some(record);
-                    }
-                } else {
-                    damaged += 1;
-                }
+                Some(_) => {}
+                None => damaged += 1,
             }
         }
     }
     (newest, damaged)
+}
+
+#[inline(never)]
+fn load(bytes: &[u8; SIZE]) -> Option<Household> {
+    decode_any(scan_block(bytes).0?.1).map(|record| record.household)
 }
 
 #[cfg(target_os = "none")]
@@ -508,29 +514,28 @@ impl Journal {
             last: None,
             next: core::array::from_fn(|sector| sector as u32 * SECTOR),
         };
-        let mut selected = None;
         let mut damaged = 0;
+        let mut bytes = [0; SIZE];
         let mut region = partition.as_flash_region(&mut journal.flash)?;
         for offset in (0..partition.len()).step_by(SIZE) {
-            let mut bytes = [0; SIZE];
             region.read(offset, &mut bytes)?;
             if bytes.iter().all(|&v| v == 0xff) {
                 continue;
             }
 
             journal.next[(offset / SECTOR) as usize] = offset + SIZE as u32;
-            let (record, unreadable) = scan_block(&bytes);
+            let (newest, unreadable) = scan_block(&bytes);
             damaged += unreadable;
-            if let Some(record) = record {
-                if journal
-                    .last
-                    .is_none_or(|(previous, _)| newer(record.sequence, previous))
-                {
-                    journal.last = Some((record.sequence, offset));
-                    selected = Some(record.household);
-                }
+            if let Some((sequence, _)) = newest
+                && journal.last.is_none_or(|(previous, _)| newer(sequence, previous))
+            {
+                journal.last = Some((sequence, offset));
             }
         }
+        if let Some((_, offset)) = journal.last {
+            region.read(offset, &mut bytes)?;
+        }
+        let selected = load(&bytes);
         Ok((journal, selected, damaged))
     }
 
@@ -652,6 +657,13 @@ mod tests {
         pet.house.extra_owned[1] = 3;
         pet.house.extra_x[1][1] = 188;
         pet.house.last_utc_minute = 28_000_100;
+        pet.house.life.streak = 9;
+        pet.house.life.finds = 0x80_0001;
+        pet.house.life.cats[7].worn = 0x880;
+        pet.house.life.cats[7].cone_until = 20_000;
+        pet.house.life.best = [1, 2, 3, 4, 5, 255];
+        pet.house.life.toy_open = 9;
+        pet.house.life.toy_stars[5] = 0xc0;
         let mut wifi = WifiCredentials::default();
         wifi.ssid[..5].copy_from_slice(b"Home5");
         wifi.ssid_len = 5;
@@ -679,6 +691,7 @@ mod tests {
         assert_eq!(record.household.house, pet.house);
         assert_eq!(record.household.wifi, wifi);
         assert_eq!(record.household.networks, networks);
+        let saved = record.household;
         assert_eq!(record.encode(), bytes);
         let mut replacement = bytes;
         replacement[4..8].copy_from_slice(&0u32.to_le_bytes());
@@ -688,13 +701,20 @@ mod tests {
             let mut interrupted = [0xff; SIZE];
             interrupted[..cut].copy_from_slice(&replacement[..cut]);
             assert!(scan_block(&interrupted).0.is_none(), "cut {cut}");
-            assert_eq!(scan_block(&bytes).0.unwrap().sequence, u32::MAX);
+            assert_eq!(scan_block(&bytes).0.unwrap().0, u32::MAX);
         }
         let newest = scan_block(&replacement).0.unwrap();
-        assert!(newer(newest.sequence, u32::MAX));
+        assert!(newer(newest.0, u32::MAX));
         let mut corrupt = bytes;
         corrupt[64] ^= 1;
         assert!(Record::decode(&corrupt).is_none());
+
+        // Firmware before `Life` left its bytes zero.
+        let expected = crate::pet::Household { life: Default::default(), ..pet.house };
+        let before = Record { sequence: 1, household: Household { house: expected, ..saved } }.encode();
+        let end = CRC - before[..CRC].iter().rev().take_while(|&&byte| byte == 0).count();
+        assert!(end < bytes[..CRC].iter().rposition(|&byte| byte != 0).unwrap());
+        assert_eq!(Record::decode(&before).unwrap().household.house, expected);
 
         // CAT4 used same household and first credential fields in 1 KiB blocks.
         let mut old = [0xff; SIZE];
@@ -703,10 +723,10 @@ mod tests {
         let old_crc = crc32(&old[..1016]);
         old[1016..1020].copy_from_slice(&old_crc.to_le_bytes());
         old[1020..1024].copy_from_slice(&COMMITTED);
-        let migrated = scan_block(&old).0.unwrap();
-        assert_eq!(migrated.household.house, pet.house);
-        assert_eq!(migrated.household.networks.count, 1);
-        assert_eq!(migrated.household.networks.entries[0], wifi);
+        let migrated = load(&old).unwrap();
+        assert_eq!(migrated.house, expected);
+        assert_eq!(migrated.networks.count, 1);
+        assert_eq!(migrated.networks.entries[0], wifi);
     }
 
     #[test]
@@ -735,9 +755,8 @@ mod tests {
         block[188] = 0xff; // The next legacy record lost power before commit.
         let (record, damaged) = scan_block(&block);
         assert_eq!(damaged, 1);
-        let record = record.unwrap();
-        let saved = record.household;
-        assert_eq!(record.sequence, 8);
+        assert_eq!(record.unwrap().0, 8);
+        let saved = load(&block).unwrap();
         assert!(saved.house.profile_ready);
         assert_eq!(&saved.house.names[0][..4], b"MISO");
         assert_eq!(saved.house.cats[0].stats.food, 918);

@@ -128,12 +128,12 @@ public class CareJob extends JobService {
         // Same words as the board, plus what to do there.
         String title, action;
         switch (alert) {
-            case "vet": title = name + " needs the vet"; action = "On CyberCat, open the Vet clinic and book a Vet visit."; break;
-            case "sick": title = name + " is sick"; action = "On CyberCat, open the Vet clinic and give Medicine."; break;
+            case "vet": title = name + " needs the vet"; action = "On CyberCat, tap Check and book the vet."; break;
+            case "sick": title = name + " is sick"; action = "On CyberCat, tap Check to find out what is wrong."; break;
             case "food": title = name + " is hungry"; action = "Feed " + name + " on CyberCat. Games earn coins if you are short."; break;
             case "play": title = name + " is bored"; action = "Play a game, or tease " + name + " with the laser or feather."; break;
             case "energy": title = name + " is exhausted"; action = "Put " + name + " to bed on CyberCat."; break;
-            case "health": title = name + "'s health is low"; action = "Keep food, play, and energy up, and check for illness at the Vet clinic."; break;
+            case "health": title = name + "'s health is low"; action = "Keep food, play, and energy up, and watch for signs of illness."; break;
             default: title = name + " is lonely"; action = "Pet " + name + " or brush them on CyberCat."; break;
         }
         Notification notification = new Notification.Builder(this, CHANNEL)

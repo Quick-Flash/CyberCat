@@ -56,12 +56,8 @@ pub(super) fn constrain<T: PartialOrd>(v: T, low: T, high: T) -> T {
     }
 }
 
-const WISH_LABELS: [&str; 21] = [
-    "", "Wants brushing", "Wants to play", "Wants the perch", "Wants a nap", "Wants pets", "",
-    "Wants it brighter", "Wants it darker", "Wants the ball", "Wants an outfit",
-    "Wants the feather", "Wants the laser", "Wants a playmate", "Wants clothes off",
-    "Wants a bandana", "Wants a bow", "Wants a scarf", "Wants a bell", "Wants a vest", "Wants a cap",
-];
+/// Finds from outside, as "The ... brought a visitor".
+const NATURE: [&str; 6] = ["leaf", "shell", "acorn", "flower", "pebble", "pine cone"];
 
 impl Ui<'_> {
     pub(super) fn perch_x(&self) -> i32 {
@@ -164,6 +160,7 @@ impl Ui<'_> {
                 g.fill_triangle(wx + x - 4, base, wx + x + 4, base, wx + x, base - height, pines);
                 g.fill_triangle(wx + x - 3, base - 4, wx + x + 3, base - 4, wx + x, base - height - 2, pines);
             }
+            self.draw_window_life(g, wx, wy);
             g.set_clip_rect(clip_x, clip_y, clip_w, clip_h);
         }
         g.fill_rect(wx + ww / 2 - 1, wy, 3, wh, frame);
@@ -193,10 +190,23 @@ impl Ui<'_> {
             g.fill_triangle(x - 1, 83, x + 6, 73, x + 11, 83, blend(rgb(153, 182, 138), rgb(63, 81, 103), darkness));
         }
 
+        if self.pet.shelf_in(self.room_cat) && !g.misses(finds::SHELF_Y - 54, finds::SHELF_Y + 16) {
+            let x = self.shelf_x();
+            if darkness > 0.5 {
+                for place in (0..3).filter(|&place| self.pet.shelf_find(place) == Some(crate::life::STAR)) {
+                    let pulse = lround(sinf(self.room_frame as f32 * 0.002) * 1.5);
+                    for (radius, glow) in [(38, 0.12), (30, 0.22), (21, 0.36)] {
+                        g.fill_circle(finds::place_x(x, place), finds::SHELF_Y - 12, radius + pulse, blend(wall, rgb(255, 224, 155), glow));
+                    }
+                }
+            }
+            finds::draw_shelf(g, x, finds::SHELF_Y, &self.pet, self.room_frame as f32 / 1000.0);
+        }
+
         let leaf = blend(rgb(87, 150, 110), rgb(56, 101, 87), darkness);
         let light_leaf = blend(rgb(125, 176, 115), rgb(77, 116, 104), darkness);
         let pot = blend(rgb(201, 120, 83), rgb(115, 75, 81), darkness);
-        if self.shows_decor(Decor::PottedPlant) {
+        if self.shows_decor(Decor::PottedPlant) && !g.misses(95 + lift, 143 + lift) {
             let x = self.decor_x(Decor::PottedPlant);
             g.draw_fast_vline(x, 101 + lift, 29, leaf);
             g.fill_ellipse(x - 6, 110 + lift, 6, 11, leaf);
@@ -220,7 +230,7 @@ impl Ui<'_> {
         let cabinet = blend(rgb(169, 111, 76), rgb(91, 69, 91), darkness);
         let has_drawers = self.shows_decor(Decor::Drawers);
         let drawer_x = self.decor_x(Decor::Drawers);
-        if has_drawers {
+        if has_drawers && !g.misses(102 + lift, 143 + lift) {
             g.fill_round_rect(drawer_x - 21, 106 + lift, 43, 33, 4, cabinet);
             g.fill_round_rect(drawer_x - 24, 103 + lift, 49, 6, 2, blend(rgb(208, 153, 108), cabinet, darkness));
             g.draw_fast_hline(drawer_x - 15, 122 + lift, 31, shade(cabinet));
@@ -242,7 +252,7 @@ impl Ui<'_> {
         }
 
         for plant in [Decor::Fern, Decor::Succulent, Decor::Flowers] {
-            if !self.shows_decor(plant) {
+            if !self.shows_decor(plant) || g.misses(ROOM_FLOOR_Y - 45, ROOM_FLOOR_Y) {
                 continue;
             }
             let x = self.decor_x(plant);
@@ -307,7 +317,7 @@ impl Ui<'_> {
             g.fill_ellipse(x + 12, ROOM_FLOOR_Y - 12, 9, 4, trim);
             g.draw_fast_hline(x - 17, ROOM_FLOOR_Y - 3, 30, shade(fabric));
         }
-        if self.shows_decor(Decor::Post) {
+        if self.shows_decor(Decor::Post) && !g.misses(ROOM_FLOOR_Y - 42, ROOM_FLOOR_Y + 4) {
             let x = self.decor_x(Decor::Post);
             let rope = blend(rgb(219, 178, 112), rgb(116, 82, 91), darkness);
             g.fill_round_rect(x - 19, ROOM_FLOOR_Y - 4, 38, 7, 3, cabinet);
@@ -336,6 +346,29 @@ impl Ui<'_> {
         g.fill_triangle(light_x - 14, WALL_LIGHT_Y - 2, light_x + 14, WALL_LIGHT_Y - 2, light_x - 8, WALL_LIGHT_Y - 14, glass);
         g.fill_triangle(light_x - 8, WALL_LIGHT_Y - 14, light_x + 8, WALL_LIGHT_Y - 14, light_x + 14, WALL_LIGHT_Y - 2, glass);
         g.draw_fast_hline(light_x - 14, WALL_LIGHT_Y - 2, 29, shade(glass));
+    }
+
+    fn draw_leap(&self, g: &mut Gfx, cat: &CatDraw, now: u32) {
+        let age = now.wrapping_sub(self.leap.at);
+        if self.leap.kind == 0 || age >= scenes::LEAP_MS {
+            cat.draw(g);
+            return;
+        }
+        let p = age as f32 / scenes::LEAP_MS as f32;
+        let arc = sinf(p * PI);
+        let mut cat = *cat;
+        if self.leap.kind == 2 {
+            cat.y -= lround(arc * 58.0);
+            if (0.3..0.7).contains(&p) {
+                g.upside_down(cat.y - 28, |g| cat.draw(g));
+                return;
+            }
+        } else {
+            cat.y -= lround(arc * if self.leap.kind == 3 { 26.0 } else { 8.0 });
+            cat.reach = arc;
+            cat.reaches_up = true;
+        }
+        cat.draw(g);
     }
 
     pub(super) fn render_stage(&mut self) {
@@ -579,8 +612,7 @@ impl Ui<'_> {
             scale: cat_scale(self.pet.stage()) * (1.0 - 0.23 * self.perch_height / PERCH_HEIGHT as f32),
             ..CatPose::default()
         };
-        color_cat(&mut pose, self.pet.coat(selected), self.pet.features(selected));
-        pose.outfit = self.pet.outfit(selected) as u8;
+        dress_cat(&mut pose, &self.pet, selected);
         let mood = self.pet.mood();
         pose.breathe = ((sinf(now as f32 * 0.004) + 1.0) * if asleep { 1.5 } else { 1.0 }) as u8;
         pose.tail = sinf(now as f32 * 0.0025);
@@ -758,8 +790,7 @@ impl Ui<'_> {
                 scale: cat_scale(self.pet.stage_of(other)) * (1.0 - 0.25 * self.other_perch_height / PERCH_HEIGHT as f32),
                 ..CatPose::default()
             };
-            color_cat(&mut companion, self.pet.coat(other), self.pet.features(other));
-            companion.outfit = self.pet.outfit(other) as u8;
+            dress_cat(&mut companion, &self.pet, other);
             companion.tail = sinf(now as f32 * 0.002 + 2.0);
             companion.breathe = (sinf(now as f32 * 0.003 + 2.0) + 1.0) as u8;
             companion.look = if (cat_x as f32) < self.other_x { -2 } else { 2 };
@@ -801,10 +832,8 @@ impl Ui<'_> {
                 scratch_pose(&mut companion, other_age.wrapping_sub(1450));
                 let requested = self.post_requested[oi];
                 self.post_requested[oi] = false;
-                if requested && self.wishes[oi] == Wish::Play {
-                    self.wishes[oi] = Wish::None;
-                    self.wish_at[oi] = now;
-                    self.pet.fulfill_wish(other);
+                if requested {
+                    self.grant(other, Wish::Play);
                 }
             }
             if other_anim.kind == Reaction::Purr && !other_asleep {
@@ -910,10 +939,95 @@ impl Ui<'_> {
         }
 
         self.layout_room_names(cat_x);
-        if self.idle_clock_at != 0 {
-            self.frame_idle_clock(now);
-        }
+        self.update_moments(now, asleep || busy || visiting_action || walking || self.settle > 0.0);
+        self.update_status(now);
+        self.place_bubble(now, cat_x, head_top);
         self.present(STAGE_Y, STAGE_H, |ui, g| ui.draw_room_frame(g, &frame));
+        if self.mode != Mode::Play {
+            return;
+        }
+        if self.idle_clock_at != 0 {
+            self.draw_idle_clock(now);
+        } else {
+            self.draw_deck();
+            self.draw_room_nav();
+        }
+    }
+
+    /// Small surprises around the shelf, a few times a day at most.
+    fn update_moments(&mut self, now: u32, busy: bool) {
+        if busy || now.wrapping_sub(self.next_moment) < MOMENT_MS {
+            return;
+        }
+        self.next_moment = now;
+        if self.idle_clock_at != 0 || !self.pet.shelf_in(self.room_cat) {
+            return;
+        }
+        match random(16) {
+            0 if self.pet.knock() => {
+                self.leap = scenes::Leap { kind: 3, at: now };
+                self.fall_at = now;
+                self.toast(text!(40, "Oops. Tap to put it back"), false);
+            }
+            1 | 2 if self.darkness < 0.5 && self.shade_position < 0.5 => {
+                if let Some(find) = self.pet.visitor() {
+                    self.visitor_at = now.max(1);
+                    self.visitor_find = find;
+                    self.toast(text!(40, "The {} brought a visitor", NATURE[(find - crate::life::OUTSIDE.start) as usize]), false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Where the find that fell off the shelf lies.
+    pub(super) fn fallen_find(&self) -> Option<(u8, i32, i32)> {
+        let place = self.pet.life().fallen.checked_sub(1)? as usize;
+        if !self.pet.shelf_in(self.room_cat) {
+            return None;
+        }
+        Some((self.pet.shelf_find(place)?, finds::place_x(self.shelf_x(), place) - 12, ROOM_FLOOR_Y + 9))
+    }
+
+    fn draw_window_life(&self, g: &mut Gfx, wx: i32, wy: i32) {
+        let now = self.room_frame;
+        if self.shelf_shows(crate::life::GLOBE) {
+            g.fill_ellipse(wx + 29, wy + 50, 40, 10, pal::WHITE);
+            for i in 0..22 {
+                let fall = (now as i32 / (70 - i % 3 * 14) + i * 19) % 52;
+                if g.misses(wy + fall, wy + fall + 1) {
+                    continue;
+                }
+                let drift = lround(sinf(now as f32 * 0.002 + i as f32) * 2.0);
+                g.fill_rect(wx + (i * 23) % 58 + drift, wy + fall, 2, 2, pal::WHITE);
+            }
+        }
+        let age = now.wrapping_sub(self.visitor_at);
+        if self.visitor_at == 0 || age >= VISITOR_MS {
+            return;
+        }
+        // Peeks up from the sill and leaves again.
+        let up = ease((age.min(VISITOR_MS - age) as f32 / 700.0).min(1.0));
+        let x = wx + 40;
+        let y = wy + 40 + lround((1.0 - up) * 30.0);
+        if self.visitor_find % 2 == 0 {
+            let (red, dark) = (rgb(190, 104, 58), rgb(140, 70, 40));
+            g.fill_ellipse(x + 10, y - 5, 6, 13, dark);
+            g.fill_circle(x + 9, y - 17, 5, dark);
+            g.fill_ellipse(x, y + 4, 8, 11, red);
+            g.fill_circle(x - 2, y - 9, 6, red);
+            g.fill_triangle(x - 5, y - 13, x - 1, y - 14, x - 4, y - 19, red);
+            g.fill_circle(x - 4, y - 10, 1, pal::INK);
+            g.fill_ellipse(x - 1, y + 5, 4, 7, rgb(248, 214, 176));
+        } else {
+            let bob = if now / 600 % 3 == 0 { 2 } else { 0 };
+            g.fill_triangle(x + 5, y, x + 16, y - 4, x + 14, y + 4, rgb(52, 92, 158));
+            g.fill_ellipse(x, y, 9, 8, rgb(84, 142, 214));
+            g.fill_ellipse(x - 2, y + 3, 6, 5, rgb(248, 196, 140));
+            g.fill_circle(x - 6, y - 8 + bob, 6, rgb(84, 142, 214));
+            g.fill_triangle(x - 11, y - 9 + bob, x - 11, y - 5 + bob, x - 16, y - 7 + bob, rgb(240, 160, 60));
+            g.fill_circle(x - 8, y - 9 + bob, 1, pal::INK);
+        }
     }
 
     /// Draws one room frame from what render_stage worked out; runs once per strip, so reads only.
@@ -921,6 +1035,19 @@ impl Ui<'_> {
         let now = f.now;
         let cat_x = f.cat.x;
         self.draw_room(g, self.darkness);
+        if let Some((find, x, y)) = self.fallen_find() {
+            let drop = (now.wrapping_sub(self.fall_at) as f32 / 1000.0 - 0.4).clamp(0.0, 0.5) * 2.0;
+            let from = finds::SHELF_Y - 12;
+            finds::draw_find(g, find, x + 12 - lround(drop * 12.0), from + lround((y - from) as f32 * drop * drop));
+        }
+        if self.shows_box() && !g.misses(ROOM_FLOOR_Y - 26, ROOM_FLOOR_Y + 18) {
+            finds::draw_small_box(g, BOX_X, ROOM_FLOOR_Y + 14);
+            if now / 700 % 2 == 0 {
+                deck::sparkle(g, BOX_X - 22, ROOM_FLOOR_Y - 16, 3, deck::GOLD);
+            } else {
+                deck::sparkle(g, BOX_X + 20, ROOM_FLOOR_Y - 20, 3, deck::GOLD);
+            }
+        }
         if f.bowl {
             art::draw_bowl(g, self.animation().bowl_x, ROOM_FLOOR_Y + 2, f.bowl_level);
         }
@@ -943,7 +1070,7 @@ impl Ui<'_> {
             }
             f.other.draw(g);
         }
-        f.cat.draw(g);
+        self.draw_leap(g, &f.cat, now);
         self.draw_room_ball(g, now, cat_x, f.cat_floor, &f.cat.pose);
         self.draw_room_names(g);
         if f.social_mark {
@@ -969,8 +1096,11 @@ impl Ui<'_> {
 
         if f.bubble != Reaction::None {
             let bubble_x = if cat_x > 155 { cat_x - 73 } else { cat_x + (40.0 * f.cat.pose.scale) as i32 };
-            self.draw_bubble(g, bubble_x, 8.max(f.head_top - 8), f.bubble);
+            self.draw_bubble(g, bubble_x, 80.max(f.head_top - 8), f.bubble);
+        } else {
+            self.draw_wish_bubble(g);
         }
+        self.paint_wish_burst(g, cat_x, f.head_top + 20, now);
         if self.laser_held {
             let (lx, ly) = (self.laser_x, self.laser_y);
             if self.tool == Tool::Feather {
@@ -994,115 +1124,7 @@ impl Ui<'_> {
                 x += 2;
             }
         }
-        // The clock face hides the room label, so the screen reads as a plain clock.
-        if self.idle_clock_at == 0 && g.clip_rect().1 < HUD_H + 21 {
-            let owner = text!(25, "{}'s room", self.pet.name(self.room_cat));
-            g.set_font(Font::Font2);
-            g.set_text_datum(Datum::MiddleLeft);
-            g.set_text_color(pal::INK);
-            g.fill_round_rect(4, HUD_H + 1, 118.min(g.text_width(owner.as_str()) + 12), 20, 5, pal::PAPER);
-            g.draw_string(owner.as_str(), 10, HUD_H + 11);
-        }
-        if self.idle_clock_at != 0 {
-            self.draw_idle_clock(g, now);
-        } else {
-            self.draw_room_hud(g, now);
-        }
-    }
-
-    pub(super) fn draw_room_hud(&self, g: &mut Gfx, now: u32) {
-        if g.clip_rect().1 >= HUD_H + 44
-            && (self.family_notice_at == 0 || now.wrapping_sub(self.family_notice_at) >= 4500)
-        {
-            return;
-        }
-        let pet = &self.pet;
-        let selected = pet.selected();
-        g.set_font(Font::Font2);
-        g.set_text_datum(Datum::MiddleCenter);
-        g.set_text_color(pal::WHITE);
-        let mut alerts = 0;
-        for cat in 0..pet.count() {
-            if cat != selected && (!self.visiting || cat != self.other_cat) && pet.attention(cat) != crate::pet::Attention::None {
-                alerts += 1;
-            }
-        }
-        let rooms = if alerts != 0 { text!(14, "Rooms !{}", alerts) } else { text!(14, "Rooms") };
-        g.fill_round_rect(3, 3, ROOMS_W - 6, HUD_H - 5, 5, if alerts != 0 { rgb(153, 63, 82) } else { HEADER_BG });
-        g.draw_string(rooms.as_str(), ROOMS_W / 2, 15);
-        g.fill_round_rect(ROOMS_W, 3, ITEMS_X - ROOMS_W - 3, HUD_H - 5, 5, if pet.sick(selected) { rgb(153, 63, 82) } else { HEADER_BG });
-        g.draw_string("Stats", (ROOMS_W + ITEMS_X - 3) / 2, 15);
-        g.fill_round_rect(SHOP_X, 3, W - SHOP_X - 3, HUD_H - 5, 5, HEADER_BG);
-        let shop = if pet.test_mode() { text!(18, "Shop free") } else { text!(18, "Shop {}", pet.coins()) };
-        g.draw_string(shop.as_str(), (SHOP_X + W - 3) / 2, 15);
-        g.fill_round_rect(ITEMS_X, 3, SHOP_X - ITEMS_X - 4, HUD_H - 5, 5,
-            if self.tool != Tool::Hands { rgb(78, 119, 106) } else { HEADER_BG });
-        g.draw_string(TOOL_NAMES[self.tool as usize], (ITEMS_X + SHOP_X - 4) / 2, 15);
-        let just_done = self.wish_done_at != 0 && now.wrapping_sub(self.wish_done_at) < 1900;
-        let wish = self.wishes[selected as usize];
-        let resting = self.needs_break(selected, now);
-        let angry_until = self.interactions[selected as usize].angry_until;
-        let angry = resting && angry_until != 0 && angry_until.wrapping_sub(now) as i32 > 0;
-        let phone = self.sulking() && !pet.sleeping_cat(selected);
-        let proud = self.proud_until != 0 && !phone && !pet.sleeping_cat(selected);
-        let grudge = if phone {
-            let left = self.grudge_until.wrapping_sub(now).wrapping_add(999) / 1000;
-            text!(20, "Sulking {}:{:02}", left / 60, left % 60)
-        } else {
-            text!(20, "Too much phone")
-        };
-        if resting || just_done || wish != Wish::None || phone || proud {
-            g.fill_round_rect(123, HUD_H + 1, 113, 20, 6, if resting { rgb(248, 213, 218) } else { pal::PAPER });
-            g.set_text_color(pal::INK);
-            let mut visit = Text::<22>::new();
-            if wish == Wish::Visit {
-                visit = text!(22, "Visit {}", pet.name(self.visit_target[selected as usize]));
-                g.set_font(Font::Font0);
-            }
-            let label = if angry {
-                "Angry"
-            } else if phone {
-                grudge.as_str()
-            } else if proud {
-                "Proud of you"
-            } else if resting {
-                "Needs a break"
-            } else if just_done {
-                "Wish fulfilled"
-            } else if wish == Wish::Visit {
-                visit.as_str()
-            } else {
-                WISH_LABELS[wish as usize]
-            };
-            g.draw_string(label, 179, HUD_H + 11);
-            g.set_font(Font::Font2);
-        }
-        if self.feedback_at != 0 && now.wrapping_sub(self.feedback_at) < 2200 && (self.energy_delta != 0 || self.love_delta != 0) {
-            let notice = if self.energy_delta != 0 && self.love_delta != 0 {
-                text!(38, "Energy +{}%   Love {:+}", self.energy_delta, self.love_delta)
-            } else if self.energy_delta != 0 {
-                text!(38, "Energy +{}%", self.energy_delta)
-            } else {
-                text!(38, "Love {:+}", self.love_delta)
-            };
-            let y = HUD_H + 24;
-            let width = (W - 12).min(g.text_width(notice.as_str()) + 18);
-            g.fill_round_rect((W - width) / 2, y, width, 20, 6, if self.love_delta < 0 { rgb(248, 213, 218) } else { rgb(220, 240, 207) });
-            g.set_text_color(pal::INK);
-            g.draw_string(notice.as_str(), W / 2, y + 10);
-        }
-        if self.family_notice_at != 0 && now.wrapping_sub(self.family_notice_at) < 4500 {
-            g.fill_round_rect(34, ROOM_FLOOR_Y - 58, 172, 19, 5, pal::PAPER);
-            g.set_text_color(pal::INK);
-            g.draw_string(if self.birth_notice { "Kitten born! Check Rooms" } else { "Cats became a couple" }, W / 2, ROOM_FLOOR_Y - 49);
-        }
-        let kind = self.animation().kind;
-        if kind == Reaction::NoCoins || kind == Reaction::SaveFailed {
-            g.fill_round_rect(49, HUD_H + 24, 142, 20, 6, rgb(248, 213, 218));
-            g.set_text_color(pal::INK);
-            let price = text!(24, "A meal costs {} coins", crate::pet::MEAL_PRICE);
-            g.draw_string(if kind == Reaction::NoCoins { price.as_str() } else { "Meal could not save" }, W / 2, HUD_H + 34);
-        }
+        self.draw_chips(g, now);
     }
 
     /// Where each name tag goes; touch uses the same boxes. Once per frame, before drawing.
@@ -1119,8 +1141,7 @@ impl Ui<'_> {
         let y = ROOM_FLOOR_Y + 17;
         self.stage.font = Font::Font0;
         if !self.visiting {
-            self.place_name_tag(selected, active_x, y);
-            return;
+            return; // the name chip is enough
         }
         let guest_x = lround(self.other_x);
         let active_left = active_x < guest_x || (active_x == guest_x && selected == 0);
@@ -1152,101 +1173,10 @@ impl Ui<'_> {
     }
 
     fn draw_room_names(&self, g: &mut Gfx) {
-        g.set_font(Font::Font0);
-        self.draw_cat_name(g, self.pet.selected());
         if self.visiting {
+            g.set_font(Font::Font0);
+            self.draw_cat_name(g, self.pet.selected());
             self.draw_cat_name(g, self.other_cat);
-        }
-    }
-
-    pub(super) fn outfit_wish(outfit: Outfit) -> Wish {
-        const OUTFIT_WISHES: [Wish; 7] =
-            [Wish::RemoveClothes, Wish::Bandana, Wish::Bow, Wish::Scarf, Wish::Bell, Wish::Vest, Wish::Cap];
-        OUTFIT_WISHES[outfit as usize]
-    }
-
-    fn update_wish(&mut self, now: u32) {
-        let cat = self.pet.selected();
-        let c = cat as usize;
-        if self.wishes[c] != Wish::None {
-            if now.wrapping_sub(self.wish_at[c]) >= 95000 {
-                self.wishes[c] = Wish::None;
-                self.wish_at[c] = now;
-            }
-            return;
-        }
-        if self.pet.sleeping() || now.wrapping_sub(self.wish_at[c]) < 25000 {
-            return;
-        }
-        const CHOICES: [Wish; 10] = [
-            Wish::Brush, Wish::Play, Wish::Nap, Wish::Pet, Wish::Perch, Wish::Ball, Wish::Feather, Wish::Laser,
-            Wish::Clothes, Wish::PlayWithCat,
-        ];
-        let mut targets = [0u8; N];
-        let mut available = 0;
-        if self.pet.home_room(cat) == cat {
-            for other in 0..self.pet.count() {
-                if other != cat && self.pet.home_room(other) == other && (!self.visiting || other != self.other_cat) {
-                    targets[available] = other;
-                    available += 1;
-                }
-            }
-        }
-        if self.pet.stats().energy < 330 {
-            self.wishes[c] = Wish::Nap;
-        } else if random(5) == 0 {
-            let darkness = self.room_darkness(daylight_darkness(false), (self.room_shade[self.room_cat as usize] as u8) as f32);
-            self.wishes[c] = if darkness <= BRIGHT_WISH_MAX {
-                Wish::Dark
-            } else if darkness >= DARK_WISH_MIN {
-                Wish::Bright
-            } else if random(2) != 0 {
-                Wish::Dark
-            } else {
-                Wish::Bright
-            };
-        } else if available != 0 && random(4) == 0 {
-            let mate = self.pet.partner(cat);
-            self.visit_target[c] = if mate >= 0 && (!self.visiting || mate != self.other_cat as i32) && random(2) != 0 {
-                mate as u8
-            } else {
-                targets[random(available as i32) as usize]
-            };
-            self.wishes[c] = Wish::Visit;
-        } else {
-            self.wishes[c] = CHOICES[random(CHOICES.len() as i32) as usize];
-            if self.wishes[c] == Wish::Clothes && random(2) == 0 {
-                let current = self.pet.outfit(cat) as i32;
-                let mut target = random(Outfit::COUNT as i32 - 1);
-                if target >= current {
-                    target += 1;
-                }
-                self.wishes[c] = Self::outfit_wish(Outfit::from(target as u8));
-            }
-        }
-        self.wish_at[c] = now;
-    }
-
-    pub(super) fn fulfill_wish(&mut self, wish: Wish) {
-        let cat = self.pet.selected() as usize;
-        if self.wishes[cat] != wish {
-            return;
-        }
-        self.wishes[cat] = Wish::None;
-        let now = millis();
-        self.wish_at[cat] = now;
-        self.wish_done_at = now;
-        self.pet.fulfill_wish(self.pet.selected());
-    }
-
-    pub(super) fn fulfill_play_with_cat(&mut self, other: u8) {
-        self.fulfill_wish(Wish::PlayWithCat);
-        self.fulfill_wish(Wish::Play);
-        let o = other as usize;
-        if self.wishes[o] == Wish::PlayWithCat {
-            self.wishes[o] = Wish::None;
-            self.wish_at[o] = millis();
-            self.pet.fulfill_wish(other);
         }
     }
 
@@ -1305,8 +1235,8 @@ impl Ui<'_> {
             let before_count = self.pet.count();
             self.pet.finish_visit(self.other_cat, action);
             if self.pet.count() != before_count || self.pet.partner(self.pet.selected()) != before_partner {
-                self.birth_notice = self.pet.count() != before_count;
-                self.family_notice_at = now;
+                let born = self.pet.count() != before_count;
+                self.toast(text!(40, "{}", if born { "A kitten is born!" } else { "They are a couple now" }), true);
             }
             if action == Social::Play {
                 self.fulfill_play_with_cat(self.other_cat);

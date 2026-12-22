@@ -2,13 +2,14 @@
 
 use core::cell::RefCell;
 use core::fmt::{self, Write};
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::channel::Channel;
 
-use crate::pet::{Pet, Stage};
+use crate::pet::{Outfit, Pet, Stage};
 use crate::save::WifiCredentials;
 
-pub const STATUS_CAPACITY: usize = 3072;
+pub const STATUS_CAPACITY: usize = 3584;
 pub const BLE_CHUNK: usize = 480;
 pub const PREVIEW_WIDTH: usize = 96;
 pub const PREVIEW_ROWS: usize = 12;
@@ -102,6 +103,10 @@ static OVER_UNTIL_MS: AtomicU32 = AtomicU32::new(0);
 static OWED_MINUTES: AtomicU32 = AtomicU32::new(0);
 static GOOD_REPORTS: AtomicU32 = AtomicU32::new(0);
 static PHONE_GOAL: AtomicBool = AtomicBool::new(false);
+/// Finished phone days (days since 1970, every limit kept), oldest first.
+static PHONE_DAYS: Channel<CriticalSectionRawMutex, (u16, bool), 8> = Channel::new();
+const NO_OFFSET: i32 = i32::MIN;
+static UTC_OFFSET: AtomicI32 = AtomicI32::new(NO_OFFSET);
 
 pub struct StatusCache {
     pub live: [u8; STATUS_CAPACITY],
@@ -287,7 +292,7 @@ fn value<'a>(values: &'a [&'static str], index: u8) -> &'static str {
     values.get(index as usize).copied().unwrap_or(values[0])
 }
 
-/// Write exact schema 1 payload consumed over Wi-Fi and BLE. Return byte count.
+/// Write exact schema 2 payload consumed over Wi-Fi and BLE. Return byte count.
 pub fn write_status(
     pet: &Pet,
     device_id: &str,
@@ -297,7 +302,7 @@ pub fn write_status(
     bytes: &mut [u8],
 ) -> Result<usize, fmt::Error> {
     let mut out = Json::new(bytes);
-    write!(out, "{{\"schema\":1,\"deviceId\":")?;
+    write!(out, "{{\"schema\":2,\"deviceId\":")?;
     quoted(&mut out, device_id)?;
     #[cfg(target_os = "none")]
     write!(out, ",\"board\":{},\"firmwareBuild\":{}", crate::board::UPDATE_ID,
@@ -306,8 +311,12 @@ pub fn write_status(
     quoted(&mut out, ip)?;
     write!(
         out,
-        ",\"timestamp\":{timestamp},\"selected\":{},\"agitated\":{agitated},\"cats\":[",
-        pet.selected()
+        ",\"timestamp\":{timestamp},\"selected\":{},\"agitated\":{agitated},\"day\":{},\"streak\":{},\"pending\":{},\"finds\":{},\"cats\":[",
+        pet.selected(),
+        pet.life().day,
+        pet.life().streak,
+        pet.life().pending,
+        pet.life().finds
     )?;
     const COATS: &[&str] = &[
         "ginger",
@@ -326,7 +335,9 @@ pub fn write_status(
     const BODIES: &[&str] = &["classic", "slim", "stocky", "fluffy"];
     const EARS: &[&str] = &["pointed", "tall", "round", "folded"];
     const BELLIES: &[&str] = &["natural", "solid", "bib", "spotted", "round"];
-    const OUTFITS: &[&str] = &["none", "bandana", "bow", "scarf", "bell", "vest", "cap"];
+    const OUTFITS: &[&str] = &[
+        "none", "bandana", "bow", "scarf", "bell", "vest", "cap", "crown", "raincoat", "sweater", "flower", "party hat",
+    ];
     for cat in 0..pet.count() {
         if cat != 0 {
             out.write_char(',')?;
@@ -346,7 +357,24 @@ pub fn write_status(
         out.write_str(",\"belly\":")?;
         quoted(&mut out, value(BELLIES, feature.belly as u8))?;
         out.write_str(",\"outfit\":")?;
-        quoted(&mut out, value(OUTFITS, pet.outfit(cat) as u8))?;
+        quoted(&mut out, value(OUTFITS, pet.house.outfits[cat as usize] as u8))?;
+        out.write_str(",\"outfits\":[")?;
+        let mut first = true;
+        for item in (1..OUTFITS.len() as u8).filter(|&item| pet.wears(cat, Outfit::from(item))) {
+            if !core::mem::take(&mut first) {
+                out.write_char(',')?;
+            }
+            quoted(&mut out, OUTFITS[item as usize])?;
+        }
+        let life = pet.cat_life(cat);
+        write!(out, "],\"born\":{},\"met\":{},\"together\":{},\"trick\":{},\"illness\":{}", life.born, life.met, pet.days_together(cat), life.trick, pet.illness(cat))?;
+        if life.favourite_known {
+            write!(out, ",\"favourite\":{}", pet.favourite(cat))?;
+        }
+        if life.wish != 0 {
+            out.write_str(",\"wish\":")?;
+            quoted(&mut out, crate::ui::wish_label(life.wish))?;
+        }
         write!(
             out,
             ",\"food\":{},\"play\":{},\"energy\":{},\"health\":{},\"love\":{},\"sleeping\":{},\"sick\":{},\"needsVet\":{}}}",
@@ -436,6 +464,21 @@ pub fn apply_limit(
     true
 }
 
+/// Queues one finished phone day from the paired phone. False makes the phone send it again.
+pub fn report_day(token_ok: bool, day: u16, kept: bool) -> bool {
+    token_ok && PHONE_DAYS.try_send((day, kept)).is_ok()
+}
+pub fn take_phone_day() -> Option<(u16, bool)> {
+    PHONE_DAYS.try_receive().ok()
+}
+/// The phone's minutes east of UTC, daylight saving included.
+pub fn set_utc_offset(minutes: i32) {
+    UTC_OFFSET.store(minutes, Ordering::Release);
+}
+pub fn take_utc_offset() -> Option<i32> {
+    Some(UTC_OFFSET.swap(NO_OFFSET, Ordering::AcqRel)).filter(|&minutes| minutes != NO_OFFSET)
+}
+
 pub fn take_owed_minutes() -> u32 {
     OWED_MINUTES.swap(0, Ordering::AcqRel).min(1440)
 }
@@ -451,7 +494,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn status_and_mqtt_keep_schema_one_fields_and_escape_names() {
+    fn status_and_mqtt_keep_fields_and_escape_names() {
         let mut pet = Pet::new();
         pet.begin(None);
         let mut bytes = [0; STATUS_CAPACITY];
@@ -467,7 +510,7 @@ mod tests {
         let status = core::str::from_utf8(&bytes[..count]).unwrap();
         assert!(
             status
-                .starts_with("{\"schema\":1,\"deviceId\":\"0123456789ab\",\"ip\":\"192.168.1.8\"")
+                .starts_with("{\"schema\":2,\"deviceId\":\"0123456789ab\",\"ip\":\"192.168.1.8\"")
         );
         assert!(status.contains("\"agitated\":true"));
         assert!(status.contains("\"needsVet\":false"));
@@ -476,6 +519,39 @@ mod tests {
         let mqtt = core::str::from_utf8(&bytes[..count]).unwrap();
         assert!(mqtt.starts_with("{\"schema\":1,\"timestamp\":1800000000,\"selected\":0"));
         assert!(!mqtt.contains("deviceId"));
+    }
+
+    #[test]
+    fn full_house_status_fits_and_reports_days_once() {
+        let mut pet = Pet::new();
+        pet.begin(None);
+        pet.house.count = 8;
+        pet.house.life.finds = 0xff_ffff;
+        for cat in 0..8 {
+            pet.house.names[cat] = *b"WWWWWWWWWW\0";
+            pet.house.cat_ids[cat] = u32::MAX;
+            pet.house.affection[cat] = 100;
+            pet.house.sick_since[cat] = 1;
+            let life = &mut pet.house.life.cats[cat];
+            (life.born, life.met, life.trick, life.illness) = (20_000, 20_000, 2, 3);
+            life.wish = 2;
+            life.favourite_known = true;
+            life.worn = 1 << Outfit::Raincoat as u16 | 1 << Outfit::Bandana as u16 | 1 << Outfit::PartyHat as u16;
+        }
+        let mut bytes = [0; STATUS_CAPACITY];
+        let count = write_status(&pet, "0123456789ab", "192.168.100.100", u32::MAX, true, &mut bytes).unwrap();
+        let status = core::str::from_utf8(&bytes[..count]).unwrap();
+        assert!(count + 64 < STATUS_CAPACITY, "{count}"); // boards add their number and build
+        assert!(status.contains("\"outfits\":[\"bandana\",\"raincoat\",\"party hat\"]"));
+        assert!(status.contains("\"wish\":\"Wants to play a game\""));
+
+        assert!(!report_day(false, 20_000, true));
+        assert!(report_day(true, 20_000, true) && report_day(true, 20_001, false));
+        assert_eq!(take_phone_day(), Some((20_000, true)));
+        assert_eq!(take_phone_day(), Some((20_001, false)));
+        assert_eq!(take_phone_day(), None);
+        set_utc_offset(-420);
+        assert_eq!((take_utc_offset(), take_utc_offset()), (Some(-420), None));
     }
 
     #[test]

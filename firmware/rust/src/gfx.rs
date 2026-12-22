@@ -305,7 +305,78 @@ fn wedge_line_distance(xpax: f32, ypay: f32, bax: f32, bay: f32, dr: f32) -> f32
     sqrtf(dx * dx + dy * dy) + h * dr
 }
 
+/// Draws into another canvas enlarged, in one color, or upside down, without a buffer.
+struct Effect<'a, 'b> {
+    g: &'a mut Gfx<'b>,
+    x: i32,
+    y: i32,
+    scale: i32,
+    tint: Option<u16>,
+    flip: bool,
+}
+
+impl Effect<'_, '_> {
+    fn place(&self, x: i32, y: i32, h: i32) -> (i32, i32) {
+        let top = if self.flip { self.y - y - h } else { self.y + y * self.scale };
+        (self.x + x * self.scale, top)
+    }
+}
+
+impl Sink for Effect<'_, '_> {
+    fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, color: u16) {
+        let (left, top) = self.place(x, y, h);
+        self.g.fill_rect(left, top, w * self.scale, h * self.scale, self.tint.unwrap_or(color));
+    }
+    fn blend(&mut self, x: i32, y: i32, w: i32, h: i32, alpha: u8, rgb: u32) {
+        let (left, top) = self.place(x, y, h);
+        let (w, h) = (w * self.scale, h * self.scale);
+        match self.tint {
+            Some(tint) => self.g.fill_rect_alpha(left, top, w, h, alpha, tint),
+            None => self.g.fill_rect_alpha888(left, top, w, h, alpha, rgb),
+        }
+    }
+    fn image(&mut self, _: i32, _: i32, _: i32, _: i32, _: &[u8], _: usize) {}
+}
+
 impl<'a> Gfx<'a> {
+    fn effect(&mut self, effect: (i32, i32, i32), tint: Option<u16>, flip: bool, size: (i32, i32), draw: impl FnOnce(&mut Gfx)) {
+        let (x, y, scale) = effect;
+        let (clip_x, clip_y, clip_w, clip_h) = self.clip_rect();
+        let mut pen = Pen::new(size.0, size.1);
+        pen.clip_l = ((clip_x - x) / scale).max(0);
+        pen.clip_r = ((clip_x + clip_w - 1 - x) / scale).min(size.0 - 1);
+        let (top, bottom) = if flip {
+            (y - clip_y - clip_h, y - clip_y - 1)
+        } else {
+            ((clip_y - y) / scale, (clip_y + clip_h - 1 - y).div_euclid(scale))
+        };
+        pen.clip_t = top.max(0);
+        pen.clip_b = bottom.min(size.1 - 1);
+        if pen.clip_l > pen.clip_r || pen.clip_t > pen.clip_b {
+            return;
+        }
+        let mut sink = Effect { g: self, x, y, scale, tint, flip };
+        draw(&mut Gfx::new(pen, &mut sink));
+    }
+
+    /// A w by h drawing with its top left at x, y, each pixel `scale` wide.
+    #[allow(clippy::too_many_arguments)]
+    pub fn enlarged(&mut self, x: i32, y: i32, w: i32, h: i32, scale: i32, draw: impl FnOnce(&mut Gfx)) {
+        self.effect((x, y, scale), None, false, (w, h), draw);
+    }
+
+    /// A w by h drawing with its top left at x, y, all in one color.
+    #[allow(clippy::too_many_arguments)]
+    pub fn silhouette(&mut self, x: i32, y: i32, w: i32, h: i32, color: u16, draw: impl FnOnce(&mut Gfx)) {
+        self.effect((x, y, 1), Some(color), false, (w, h), draw);
+    }
+
+    /// Screen coordinates mirrored around a row.
+    pub fn upside_down(&mut self, axis: i32, draw: impl FnOnce(&mut Gfx)) {
+        let size = (self.pen.width, 2 * axis);
+        self.effect((0, 2 * axis, 1), None, true, size, draw);
+    }
+
     pub fn new(pen: Pen, sink: &'a mut dyn Sink) -> Self {
         Self { pen, sink }
     }
@@ -343,6 +414,11 @@ impl<'a> Gfx<'a> {
     pub fn clip_rect(&self) -> (i32, i32, i32, i32) {
         let p = &self.pen;
         (p.clip_l, p.clip_t, p.clip_r - p.clip_l + 1, p.clip_b - p.clip_t + 1)
+    }
+
+    /// Whether rows top..=bottom are all outside the clip: lets a strip skip whole objects.
+    pub fn misses(&self, top: i32, bottom: i32) -> bool {
+        bottom < self.pen.clip_t || top > self.pen.clip_b
     }
 
     pub fn clear_clip_rect(&mut self) {

@@ -33,6 +33,8 @@ mod gfx;
 #[cfg(feature = "room-e32r24p")]
 mod icons;
 #[cfg(feature = "room-e32r24p")]
+mod life;
+#[cfg(feature = "room-e32r24p")]
 mod math;
 #[cfg(feature = "room-e32r24p")]
 mod panel;
@@ -140,12 +142,10 @@ fn main() -> ! {
     {
         #[cfg(feature = "room-e32r24p")]
         {
-            // Preserve the larger E32R24P rendering buffers and PRO stack margin.
+            // Preserve the larger E32R24P rendering buffers and PRO stack margin: the PRO
+            // stack gets what static data leaves, so none of this heap is static data.
             #[cfg(not(any(feature = "board1", feature = "board2")))]
-            {
-                esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 61 * 1024);
-                esp_alloc::heap_allocator!(size: 3 * 1024);
-            }
+            esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 61 * 1024);
             #[cfg(any(feature = "board1", feature = "board2"))]
             {
                 esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 72 * 1024);

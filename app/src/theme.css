@@ -10,16 +10,22 @@
   --cc-good: rgb(90, 200, 120);
   --cc-low: rgb(250, 200, 60);
   --cc-critical: rgb(235, 70, 80);
-  --cc-background: rgb(246, 245, 241);
+  --cc-background: rgb(255, 248, 238);
   --cc-card: rgb(255, 255, 255);
-  --cc-text: rgb(32, 33, 31);
-  --cc-muted: rgb(105, 106, 101);
-  --cc-track: rgb(232, 230, 226);
-  --cc-portrait: rgb(255, 248, 238);
-  --cc-alert-bg: rgb(252, 228, 225);
-  --cc-alert-text: rgb(163, 52, 40);
-  --cc-accent: rgb(214, 110, 44);
+  --cc-text: rgb(40, 34, 48);
+  --cc-muted: rgb(106, 96, 114);
+  --cc-track: rgb(232, 223, 220);
+  --cc-portrait: rgb(199, 230, 255);
+  --cc-alert-bg: rgb(160, 48, 72);
+  --cc-alert-text: rgb(255, 255, 255);
+  --cc-accent: rgb(96, 79, 128);
   --cc-accent-text: rgb(255, 255, 255);
+  --cc-deck: rgb(62, 53, 83);
+  --cc-deck-text: rgb(255, 248, 238);
+  --cc-deck-muted: rgb(207, 196, 224);
+  --cc-deck-on: rgb(96, 79, 128);
+  --cc-gold: rgb(250, 200, 60);
+  --cc-gold-dim: rgb(217, 165, 68);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -28,10 +34,16 @@
     --cc-text: rgb(242, 239, 246);
     --cc-muted: rgb(170, 165, 180);
     --cc-track: rgb(62, 58, 72);
-    --cc-portrait: rgb(255, 248, 238);
-    --cc-alert-bg: rgb(80, 34, 38);
-    --cc-alert-text: rgb(255, 170, 160);
-    --cc-accent: rgb(240, 150, 80);
-    --cc-accent-text: rgb(32, 22, 14);
+    --cc-portrait: rgb(74, 98, 128);
+    --cc-alert-bg: rgb(130, 40, 60);
+    --cc-alert-text: rgb(255, 240, 240);
+    --cc-accent: rgb(190, 170, 230);
+    --cc-accent-text: rgb(32, 24, 44);
+    --cc-deck: rgb(46, 40, 62);
+    --cc-deck-text: rgb(255, 248, 238);
+    --cc-deck-muted: rgb(190, 178, 210);
+    --cc-deck-on: rgb(96, 79, 128);
+    --cc-gold: rgb(250, 200, 60);
+    --cc-gold-dim: rgb(190, 145, 60);
   }
 }

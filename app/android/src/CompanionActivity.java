@@ -32,7 +32,17 @@ public class CompanionActivity extends ZguiActivity {
     public void saveBoard(String address, String token, String ble) {
         getSharedPreferences(UsageMonitor.BOARD, MODE_PRIVATE).edit()
                 .putString("address", address).putString("token", token).putString("ble", ble).apply();
+        // The board keeps local time from the phone's offset; tell it when that changes.
+        int offset = Owed.offsetMinutes();
+        if (offset == sentOffset || sendingOffset) return;
+        sendingOffset = true;
+        new Thread(() -> {
+            if (UsageMonitor.postToCat(this, "sync=1")) sentOffset = offset;
+            sendingOffset = false;
+        }, "cat-offset").start();
     }
+    private volatile int sentOffset = Integer.MIN_VALUE;
+    private volatile boolean sendingOffset = false;
 
     // Rust reads "ok:<value>" or "error:<message>".
     public String bleFind(String deviceId) {

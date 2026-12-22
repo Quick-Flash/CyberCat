@@ -13,7 +13,11 @@ impl Ui<'_> {
                 Hit::None
             };
         }
+        let tabs = [Hit::Rooms, Hit::Items, Hit::Shop, Hit::Options];
         if self.mode == Mode::Options {
+            if y >= NAV_Y {
+                return tabs[(x / 60).clamp(0, 3) as usize];
+            }
             if x < 14 || x >= W - 14 {
                 return Hit::None;
             }
@@ -45,9 +49,6 @@ impl Ui<'_> {
             if row(RESET_ROW_Y) {
                 return Hit::Reset;
             }
-            if row(SETTINGS_BACK_Y) {
-                return Hit::Back;
-            }
             return Hit::None;
         }
         if self.mode == Mode::ConfirmReset {
@@ -61,36 +62,29 @@ impl Ui<'_> {
             }
             return Hit::None;
         }
-        if y < HEADER_H {
-            return if x >= OPTIONS_X {
-                Hit::Options
-            } else {
-                Hit::Header
-            };
+        if y >= NAV_Y {
+            return tabs[(x / 60).clamp(0, 3) as usize];
         }
-        if y >= BTN_Y - 4 {
-            for (i, hit) in [Hit::Feed, Hit::PlayBtn, Hit::Sleep]
-                .into_iter()
-                .enumerate()
-            {
-                if x >= BTN_X[i] - 3 && x < BTN_X[i] + BTN_W + 3 {
-                    return hit;
+        if y >= STAGE_Y + STAGE_H {
+            return [Hit::Feed, Hit::PlayBtn, Hit::Sleep][(x / 80).clamp(0, 2) as usize];
+        }
+        if y >= STAGE_Y {
+            if y < STAGE_Y + CHIPS_H {
+                return if x < 110 { Hit::Stats } else if x >= 145 { Hit::Header } else { Hit::None };
+            }
+            if self.status_hit(x, y) != deck::Action::None {
+                return Hit::Status;
+            }
+            if let Some(b) = self.bubble {
+                if (b.x - 4..b.x + b.w + 4).contains(&x) && (b.y - 4..b.y + b.h + 4).contains(&y) {
+                    return Hit::Bubble;
                 }
             }
-            return Hit::None;
-        }
-        if y >= STAGE_Y && y < STAGE_Y + STAGE_H {
-            if y < STAGE_Y + HUD_H {
-                if x >= SHOP_X {
-                    return Hit::Shop;
-                }
-                if x >= ITEMS_X {
-                    return Hit::Items;
-                }
-                if x >= ROOMS_W {
-                    return Hit::Stats;
-                }
-                return Hit::Rooms;
+            if self.fallen_find().is_some_and(|(_, fx, fy)| (x - fx).abs() <= 14 && (y - fy).abs() <= 16) {
+                return Hit::Fallen;
+            }
+            if self.shows_box() && (x - BOX_X).abs() <= 21 && (ROOM_FLOOR_Y - 20..ROOM_FLOOR_Y + 22).contains(&y) {
+                return Hit::Box;
             }
             let row = y - STAGE_Y;
             if (x - self.wall_light_x()).abs() <= 19 && (row - WALL_LIGHT_Y).abs() <= 18 {
@@ -101,6 +95,12 @@ impl Ui<'_> {
             {
                 return Hit::Shade;
             }
+            if self.pet.shelf_in(self.room_cat)
+                && (self.shelf_x()..self.shelf_x() + finds::SHELF_W).contains(&x)
+                && (finds::SHELF_Y - 28..finds::SHELF_Y + 12).contains(&y)
+            {
+                return Hit::Shelf;
+            }
             let hits_name = |cat: u8| {
                 let tag = &self.name_tags[cat as usize];
                 x >= tag.x
@@ -108,7 +108,7 @@ impl Ui<'_> {
                     && row >= tag.y - 2
                     && row < tag.y + NAME_TAG_H + 2
             };
-            if hits_name(self.pet.selected()) {
+            if self.visiting && hits_name(self.pet.selected()) {
                 return Hit::Cat;
             }
             if self.visiting && hits_name(self.other_cat) {
@@ -230,14 +230,12 @@ impl Ui<'_> {
         self.sleep_started = now;
         self.last_walk = now;
         if !self.family_room {
-            let g = guest as usize;
-            if self.visit_target[cat as usize] as i32 == guest {
+            let g = guest as u8;
+            if self.pet.cat_life(cat).wish_cat == g {
                 self.fulfill_wish(Wish::Visit);
             }
-            if self.wishes[g] == Wish::Visit && self.visit_target[g] == cat {
-                self.wishes[g] = Wish::None;
-                self.wish_at[g] = millis();
-                self.pet.fulfill_wish(guest as u8);
+            if self.pet.cat_life(g).wish_cat == cat {
+                self.grant(g, Wish::Visit);
             }
         }
     }
@@ -283,7 +281,7 @@ impl Ui<'_> {
     fn aim_laser(&mut self, x: i32, y: i32) {
         let now = millis();
         self.laser_x = constrain(x, 4, W - 5);
-        self.laser_y = constrain(y - STAGE_Y, HUD_H + 4, STAGE_H - 5);
+        self.laser_y = constrain(y - STAGE_Y, CHIPS_H + 4, STAGE_H - 5);
         if !self.laser_held {
             self.laser_held = true;
             self.laser_play_credited = false;
@@ -469,7 +467,7 @@ impl Ui<'_> {
         self.next_scratch_at[selected] = now.wrapping_add(random_range(25000, 42000) as u32);
     }
 
-    fn go_to_perch(&mut self) {
+    pub(super) fn go_to_perch(&mut self) {
         if self.pet.sleeping()
             || self.other_perch_goal
             || self.other_perch_height >= 5.0
@@ -665,6 +663,18 @@ impl Ui<'_> {
     }
 
     fn press_menu(&mut self, x: i32, y: i32) {
+        match self.mode {
+            Mode::Rooms | Mode::Invite | Mode::InviteGuest => return self.press_rooms(x, y),
+            Mode::Stats => return self.press_cat_stats(x, y),
+            Mode::Items => return self.press_items(x, y),
+            Mode::Finds => return self.press_finds(x, y),
+            Mode::Levels => return self.press_levels(x, y),
+            Mode::Shelf => return self.press_shelf_page(x, y),
+            Mode::Dress => return self.press_dress(x, y),
+            Mode::Shop => return self.press_shop(x, y),
+            Mode::Games => return self.press_games(x, y),
+            _ => {}
+        }
         if TEST_BUILD && self.mode == Mode::Test {
             self.press_test(x, y);
             return;
@@ -675,6 +685,7 @@ impl Ui<'_> {
             }
             if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
                 self.saved_backlight = self.backlight;
+                self.pet.night = [self.backlight.start, self.backlight.end];
                 self.settings_changed = true;
                 self.backlight_preview = -1;
                 self.mode = Mode::Options;
@@ -748,68 +759,6 @@ impl Ui<'_> {
                     Some("Could not save color")
                 });
             }
-            return;
-        }
-        if self.mode == Mode::Stats {
-            if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
-                if (14..112).contains(&x) {
-                    self.mode = Mode::Play;
-                    self.redraw_all();
-                } else if (128..226).contains(&x) {
-                    self.mode = Mode::Clinic;
-                    self.draw_clinic(None);
-                }
-            }
-            return;
-        }
-        if self.mode == Mode::Items {
-            if x < 14 || x >= W - 14 {
-                return;
-            }
-            if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
-                self.mode = Mode::Play;
-                self.redraw_all();
-                return;
-            }
-            if y < ITEM_ROW_Y {
-                return;
-            }
-            let row = ((y - ITEM_ROW_Y) / ITEM_ROW_GAP) as usize;
-            if row >= TOOL_NAMES.len() || (y - ITEM_ROW_Y) % ITEM_ROW_GAP >= ITEM_ROW_H {
-                return;
-            }
-            let room = self.room_cat as usize;
-            if row == Tool::Ball as usize && x >= 135 && self.balls[room].placed {
-                self.balls[room] = RoomBall::default();
-                if self.tool == Tool::Ball {
-                    self.tool = Tool::Hands;
-                }
-                if self.walk_target != self.perch_x() || !self.perch_goal {
-                    self.walk_start = self.cat_x;
-                    self.walk_target = lround(self.cat_x);
-                }
-                self.mode = Mode::Play;
-                self.redraw_all();
-                return;
-            }
-            if (row == 2 && !self.pet.owns(Purchase::Laser))
-                || (row == 3 && !self.pet.owns(Purchase::Feather))
-                || (row == 4 && !self.pet.owns(Purchase::Ball))
-            {
-                self.mode = Mode::Shop;
-                self.shop_tab = ShopTab::Toys;
-                self.draw_shop(None);
-                return;
-            }
-            self.tool = [
-                Tool::Hands,
-                Tool::Brush,
-                Tool::Laser,
-                Tool::Feather,
-                Tool::Ball,
-            ][row];
-            self.mode = Mode::Play;
-            self.redraw_all();
             return;
         }
         if self.mode == Mode::Rehome || self.mode == Mode::ConfirmRehome {
@@ -971,242 +920,6 @@ impl Ui<'_> {
             self.draw_profile(false, None);
             return;
         }
-        if self.mode == Mode::Clinic {
-            if x < 14 || x >= W - 14 {
-                return;
-            }
-            let back = y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H;
-            let vet = (165..165 + OPTION_ROW_H).contains(&y);
-            let medicine = (105..105 + OPTION_ROW_H).contains(&y);
-            if back || ((vet || medicine) && self.pet.treat(vet)) {
-                self.mode = Mode::Stats;
-                self.draw_cat_stats();
-            } else if vet || medicine {
-                let cat = self.pet.selected();
-                let message = if !self.pet.sick(cat) {
-                    "Treatment is for illness"
-                } else if !vet && self.pet.needs_vet(cat) {
-                    "Needs a vet visit"
-                } else {
-                    "Need coins or save unavailable"
-                };
-                self.draw_clinic(Some(message));
-            }
-            return;
-        }
-        if matches!(
-            self.mode,
-            Mode::Games | Mode::Rooms | Mode::Invite | Mode::InviteGuest
-        ) {
-            if x < 14 || x >= W - 14 {
-                return;
-            }
-            if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
-                if self.mode == Mode::Invite || self.mode == Mode::InviteGuest {
-                    self.rooms_page = 0;
-                    self.mode = if self.mode == Mode::InviteGuest {
-                        Mode::Invite
-                    } else {
-                        Mode::Rooms
-                    };
-                    self.draw_rooms();
-                } else {
-                    self.mode = Mode::Play;
-                    self.redraw_all();
-                }
-                return;
-            }
-            if self.mode == Mode::Games {
-                if y < GAME_ROW_Y || (y - GAME_ROW_Y) % GAME_ROW_GAP >= GAME_ROW_H {
-                    return;
-                }
-                let row = (y - GAME_ROW_Y) / GAME_ROW_GAP;
-                const GAMES: [Mode; 6] = [
-                    Mode::BugHunt,
-                    Mode::FishCatch,
-                    Mode::Maze,
-                    Mode::ToyPuzzle,
-                    Mode::YarnRally,
-                    Mode::TreatTeam,
-                ];
-                if row < GAME_COUNT && (row < 4 || self.pet.has_companion()) {
-                    if self.sulking() {
-                        self.draw_games(true); // won't play while sulking
-                    } else {
-                        self.start_game(GAMES[row as usize], millis());
-                    }
-                }
-                return;
-            }
-            let mut entries = [0i8; N + 2];
-            let size = self.room_entries(&mut entries) as i32;
-            if y >= ROOM_NAV_Y && y < ROOM_NAV_Y + ROOM_NAV_H {
-                if x < 86 && self.rooms_page > 0 {
-                    self.rooms_page -= 1;
-                } else if x >= 154 && (self.rooms_page as i32 + 1) * ROOMS_PER_PAGE < size {
-                    self.rooms_page += 1;
-                }
-                self.draw_rooms();
-                return;
-            }
-            if y < ITEM_ROW_Y || (y - ITEM_ROW_Y) % ITEM_ROW_GAP >= ITEM_ROW_H {
-                return;
-            }
-            let row = (y - ITEM_ROW_Y) / ITEM_ROW_GAP;
-            let index = self.rooms_page as i32 * ROOMS_PER_PAGE + row;
-            if row >= ROOMS_PER_PAGE || index >= size {
-                self.draw_rooms();
-                return;
-            }
-            let entry = entries[index as usize];
-            if self.mode == Mode::Invite {
-                self.host_draft = entry as u8;
-                self.rooms_page = 0;
-                self.mode = Mode::InviteGuest;
-                self.draw_rooms();
-            } else if self.mode == Mode::InviteGuest {
-                self.enter_room(self.host_draft, entry as i32);
-                self.mode = Mode::Play;
-                self.redraw_all();
-            } else if entry >= 0 {
-                self.enter_room(entry as u8, -1);
-                self.mode = Mode::Play;
-                self.redraw_all();
-            } else if entry == SPARE_ENTRY {
-                self.shop_tab = ShopTab::Services;
-                if self.pet.room_ready() {
-                    self.mode = Mode::Shelter;
-                    self.shelter_day = self.pet.shelter_day();
-                    self.shelter_selection = -1;
-                    self.draw_shelter(None);
-                } else {
-                    self.mode = Mode::Shop;
-                    self.draw_shop(Some("Buy a spare room before adopting"));
-                }
-            } else if entry == INVITE_ENTRY {
-                if !self.family_room {
-                    self.enter_room(self.room_cat, -1);
-                    self.mode = Mode::Play;
-                    self.redraw_all();
-                } else {
-                    self.rooms_page = 0;
-                    self.mode = Mode::Invite;
-                    self.draw_rooms();
-                }
-            }
-            return;
-        }
-        if self.mode == Mode::Shop {
-            if (39..63).contains(&y) {
-                for i in 0..4 {
-                    if x >= SHOP_TABS[i] && x < SHOP_TABS[i + 1] - 3 {
-                        self.shop_tab = [
-                            ShopTab::Toys,
-                            ShopTab::Furniture,
-                            ShopTab::Clothes,
-                            ShopTab::Services,
-                        ][i];
-                        self.furniture_page = 0;
-                        self.draw_shop(None);
-                        break;
-                    }
-                }
-                return;
-            }
-            if x < 14 || x >= W - 14 {
-                return;
-            }
-            if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
-                if self.shop_tab == ShopTab::Furniture && x >= 128 {
-                    self.furniture_page =
-                        ((self.furniture_page as i32 + 1) % FURNITURE_PAGES) as u8;
-                    self.draw_shop(None);
-                } else {
-                    self.mode = Mode::Play;
-                    self.redraw_all();
-                }
-                return;
-            }
-            let clothes = self.shop_tab == ShopTab::Clothes;
-            let row_gap = if clothes {
-                CLOTHES_ROW_GAP
-            } else {
-                STORE_ROW_GAP
-            };
-            let row_height = if clothes { CLOTHES_ROW_H } else { STORE_ROW_H };
-            if y < STORE_ROW_Y || (y - STORE_ROW_Y) % row_gap >= row_height {
-                return;
-            }
-            let slot = (y - STORE_ROW_Y) / row_gap;
-            if self.shop_tab == ShopTab::Furniture && slot >= FURNITURE_ROWS {
-                return;
-            }
-            let row = slot
-                + if self.shop_tab == ShopTab::Furniture {
-                    self.furniture_page as i32 * FURNITURE_ROWS
-                } else {
-                    0
-                };
-            let tab = self.shop_tab;
-            if tab == ShopTab::Services && row == 0 {
-                if self.pet.coins() >= crate::pet::RENAME_PRICE {
-                    self.open_name(Mode::Shop);
-                } else {
-                    self.draw_shop(Some("Save more coins to rename"));
-                }
-            } else if tab == ShopTab::Furniture && row == PAINT_ENTRY {
-                self.mode = Mode::Paint;
-                self.draw_paint(None);
-            } else if tab == ShopTab::Furniture && row < Decor::COUNT as i32 {
-                self.placing_decor = Decor::from(row as u8);
-                self.decor_preview_x =
-                    self.pet.decor_position(self.room_cat, self.placing_decor) as i32;
-                self.mode = Mode::PlaceDecor;
-                self.draw_placement(None);
-            } else if tab == ShopTab::Clothes && row < Outfit::COUNT as i32 {
-                let outfit = Outfit::from(row as u8);
-                let equipped = self.pet.set_outfit(outfit);
-                if equipped {
-                    self.fulfill_wish(Self::outfit_wish(outfit));
-                    if outfit != Outfit::None {
-                        self.fulfill_wish(Wish::Clothes);
-                    }
-                }
-                self.draw_shop(if equipped {
-                    None
-                } else {
-                    Some("Need coins or save unavailable")
-                });
-            } else if tab == ShopTab::Toys && row < 3 {
-                let item = TOY_PURCHASES[row as usize];
-                if !self.pet.owns(item) {
-                    let bought = self.pet.buy(item);
-                    self.draw_shop(Some(if bought {
-                        "Available in Items"
-                    } else {
-                        "Need coins or save unavailable"
-                    }));
-                }
-            } else if tab == ShopTab::Services && row == 1 {
-                self.shelter_day = self.pet.shelter_day();
-                self.shelter_selection = -1;
-                self.mode = Mode::Shelter;
-                self.draw_shelter(None);
-            } else if tab == ShopTab::Services && row == 2 && !self.pet.room_ready() {
-                if self.pet.count() >= MAX_CATS {
-                    self.draw_shop(Some("House full"));
-                } else {
-                    let bought = self.pet.buy_room();
-                    self.draw_shop(Some(if bought {
-                        "Room ready for adoption"
-                    } else {
-                        "Need coins or save unavailable"
-                    }));
-                }
-            }
-            return;
-        }
-
         // Naming
         if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
             if (128..226).contains(&x) {
@@ -1266,15 +979,35 @@ impl Ui<'_> {
             // finger down
             self.touching = true;
             self.toy_hold_stopped = false;
+            self.down_at = now;
             if self.idle_clock_at != 0 {
-                if self.idle_clock_exit_at == 0 {
-                    self.idle_clock_exit_from = 1.0f32
-                        .min(now.wrapping_sub(self.idle_clock_at) as f32 / CLOCK_GLIDE_MS as f32);
-                    self.idle_clock_exit_at = now;
-                }
                 self.last_touch = now;
                 self.down_hit = Hit::None;
                 self.swallow = true;
+                if self.pet.life().in_bed && self.pet.evening(60) {
+                    self.peek_at = now.max(1); // a soft look; holding wakes everyone
+                    return;
+                }
+                self.leave_clock();
+                return;
+            }
+            if self.mode == Mode::Play && !self.pet.needs_profile() {
+                self.swallow = true;
+                if self.greet() {
+                    self.last_touch = now;
+                    return;
+                }
+                if self.pet.life().card != 0 && !self.pet.evening(0) {
+                    self.last_touch = now;
+                    self.start_scene(scenes::Scene::Card);
+                    return;
+                }
+            }
+            if self.mode == Mode::Scene {
+                self.last_touch = now;
+                self.down_hit = Hit::None;
+                self.swallow = true;
+                self.press_scene(x, y);
                 return;
             }
             // A dimmed screen only wakes up on the first touch
@@ -1286,11 +1019,8 @@ impl Ui<'_> {
             let room_control = target == Hit::Light || target == Hit::Shade;
             let aiming = self.mode == Mode::Play
                 && self.tool != Tool::Hands
-                && y >= STAGE_Y + HUD_H
-                && y < STAGE_Y + STAGE_H
-                && target != Hit::OtherCat
-                && target != Hit::Post
-                && !room_control;
+                && (STAGE_Y + CHIPS_H..STAGE_Y + STAGE_H).contains(&y)
+                && matches!(target, Hit::None | Hit::Cat | Hit::Perch);
             self.swallow = !aiming
                 && !room_control
                 && self.brightness < self.active_brightness
@@ -1316,25 +1046,18 @@ impl Ui<'_> {
                         | Mode::Games
                         | Mode::InviteGuest
                         | Mode::Profile
-                        | Mode::Clinic
+                        | Mode::Finds
+                        | Mode::Levels
+                        | Mode::Shelf
+                        | Mode::Dress
                         | Mode::Shelter
                         | Mode::Rehome
                         | Mode::ConfirmRehome
                 )
             {
                 self.down_hit = Hit::None;
+                self.swallow = true;
                 self.press_menu(x, y);
-                return;
-            }
-            if self.mode == Mode::Play && y >= HEADER_H && y < STAGE_Y {
-                if self.percent_meter >= 0 {
-                    self.shown_pct[self.percent_meter as usize] = -1;
-                }
-                self.percent_meter = constrain(x / 48, 0, 4) as i8;
-                self.shown_pct[self.percent_meter as usize] = -1;
-                self.percent_until = now.wrapping_add(3000);
-                self.down_hit = Hit::None;
-                self.draw_stats(false);
                 return;
             }
             if aiming {
@@ -1355,58 +1078,29 @@ impl Ui<'_> {
                     if now.wrapping_sub(self.board_opened_at) < 350 {
                         return;
                     }
-                    let puzzle = self.mode == Mode::ToyPuzzle;
-                    let first = x >= BTN_X[0] && x < BTN_X[0] + BTN_W;
-                    let second = x >= BTN_X[1] && x < BTN_X[1] + BTN_W;
-                    let third = x >= BTN_X[2] && x < BTN_X[2] + BTN_W;
-                    if third {
-                        self.mode = Mode::Play;
-                        self.redraw_all();
-                    } else if self.board_complete_at != 0 {
-                        return;
-                    } else if !puzzle && second {
-                        self.start_game(Mode::Maze, now);
-                    } else if (!puzzle && first) || (puzzle && second) {
-                        self.start_board_game(now);
-                    } else if puzzle && first && self.toy_undo_count != 0 {
-                        self.toy_undo_count -= 1;
-                        let mv = self.toy_undo[self.toy_undo_count as usize];
-                        if mv.pushed {
-                            let cat = self.board_cat as i32;
-                            let destination = 2 * cat - mv.cat as i32;
-                            let w = BOARD_W;
-                            let previous = &mut self.board[(cat / w) as usize][(cat % w) as usize];
-                            *previous = if *previous == b'.' { b'*' } else { b'B' };
-                            let ball = &mut self.board[(destination / w) as usize]
-                                [(destination % w) as usize];
-                            *ball = if *ball == b'*' { b'.' } else { b' ' };
-                        }
-                        self.board_cat = mv.cat as i16;
-                        self.board_from = mv.cat as i16;
-                        self.toy_rolling_to = -1;
-                        self.queued_tile = -1;
-                        self.board_blocked_until = 0;
-                        self.board_move_at = now.wrapping_sub(BOARD_STEP_MS);
-                        self.draw_board_game(now);
+                    if self.mode == Mode::Maze {
+                        self.press_maze_button(x, now);
+                    } else {
+                        self.press_toy_button(x, now);
                     }
                 } else {
-                    self.move_board_cat(x, y - STAGE_Y, now);
+                    self.move_board_cat(x, y - PLAY_Y, now);
                 }
                 return;
             }
             if self.mode == Mode::FishCatch {
-                if y >= BTN_Y && x >= BTN_X[1] && x < BTN_X[1] + BTN_W {
-                    self.finish_fish_catch();
-                } else if y >= STAGE_Y && y < STAGE_Y + STAGE_H {
+                if y >= BTN_Y {
+                    self.leave_round(self.hunt_paid && x < W / 2);
+                } else if y >= PLAY_Y && y < PLAY_Y + PLAY_H {
                     self.fish_target = constrain(x, 20, W - 20);
                 }
                 return;
             }
             if self.mode == Mode::BugHunt {
-                if y >= BTN_Y && x >= BTN_X[1] && x < BTN_X[1] + BTN_W {
-                    self.finish_hunt();
+                if y >= BTN_Y {
+                    self.leave_round(self.hunt_paid && x < W / 2);
                 } else {
-                    self.target_bug(x, y - STAGE_Y, now);
+                    self.target_bug(x, y - PLAY_Y, now);
                 }
                 return;
             }
@@ -1423,12 +1117,18 @@ impl Ui<'_> {
         } else if down {
             // still holding
             self.last_touch = now;
+            if self.idle_clock_at != 0 {
+                if now.wrapping_sub(self.down_at) >= WAKE_HOLD_MS {
+                    self.leave_clock();
+                }
+                return;
+            }
             if (self.mode == Mode::Maze || self.mode == Mode::ToyPuzzle)
                 && now.wrapping_sub(self.board_move_at) >= self.board_step_ms()
             {
-                self.move_board_cat(x, y - STAGE_Y, now);
+                self.move_board_cat(x, y - PLAY_Y, now);
             }
-            if self.mode == Mode::FishCatch && y >= STAGE_Y && y < STAGE_Y + STAGE_H {
+            if self.mode == Mode::FishCatch && y >= PLAY_Y && y < PLAY_Y + PLAY_H {
                 self.fish_target = constrain(x, 20, W - 20);
             }
             if self.mode == Mode::PlaceDecor && y >= STAGE_Y && y < STAGE_Y + STAGE_H {
@@ -1438,8 +1138,7 @@ impl Ui<'_> {
                 && self.mode == Mode::Play
                 && self.tool != Tool::Hands
                 && self.down_hit == Hit::None
-                && y >= STAGE_Y + HUD_H
-                && y < STAGE_Y + STAGE_H
+                && (STAGE_Y + CHIPS_H..STAGE_Y + STAGE_H).contains(&y)
             {
                 self.use_tool(x, y, false);
             }
@@ -1449,6 +1148,11 @@ impl Ui<'_> {
         } else if self.touching {
             // finger up
             self.touching = false;
+            // On lifting, because holding the resting clock leaves it.
+            if self.mode == Mode::Play && self.down_hit == Hit::Header && time() >= CLOCK_SET {
+                self.down_hit = Hit::None;
+                self.start_clock(now, BG);
+            }
             if self.brush_held {
                 self.brush_held = false;
                 if self.mode == Mode::Play {
@@ -1464,24 +1168,54 @@ impl Ui<'_> {
         }
     }
 
+    /// Back from the resting clock to the room, waking cats that were put to bed.
+    fn leave_clock(&mut self) {
+        self.idle_clock_at = 0;
+        self.peek_at = 0;
+        if self.greet() {
+            return;
+        }
+        if self.pet.life().in_bed {
+            self.pet.wake_all();
+        }
+        self.redraw_all();
+    }
+
     fn on_press(&mut self, hit: Hit) {
+        let cat = self.pet.selected();
         match hit {
-            Hit::Shop => {
-                self.mode = Mode::Shop;
-                self.draw_shop(None);
+            Hit::Rooms | Hit::Items | Hit::Shop | Hit::Options => {
+                self.swallow = true;
+                let tab = [Hit::Rooms, Hit::Items, Hit::Shop, Hit::Options].iter().position(|&tab| tab == hit);
+                self.press_nav(tab.unwrap_or(0) as i32 * 60, NAV_Y, if self.mode == Mode::Options { 3 } else { -1 });
             }
             Hit::Stats => {
+                self.profile_page = 0;
                 self.mode = Mode::Stats;
-                self.draw_cat_stats();
+                self.draw_cat_stats(None);
             }
-            Hit::Rooms => {
-                self.rooms_page = 0;
-                self.mode = Mode::Rooms;
-                self.draw_rooms();
+            Hit::Status => match self.status.as_ref().map(|status| status.action) {
+                Some(deck::Action::Checkup) => self.open_checkup(),
+                Some(deck::Action::Party) => {
+                    if let Some(party) = self.pet.party_due(cat) {
+                        self.start_scene(scenes::Scene::Party(party));
+                    }
+                }
+                Some(deck::Action::Teach) => self.start_scene(scenes::Scene::Teach),
+                _ => {}
+            },
+            Hit::Bubble => self.press_bubble(),
+            Hit::Box => {
+                if self.pet.sleeping() {
+                    self.toast(text!(40, "Shh, {} is asleep", self.pet.name(cat)), false);
+                } else {
+                    self.open_box();
+                }
             }
-            Hit::Items => {
-                self.mode = Mode::Items;
-                self.draw_items();
+            Hit::Shelf => self.open_shelf(),
+            Hit::Fallen => {
+                self.pet.put_back();
+                self.toast(text!(40, "Back in place"), true);
             }
             Hit::Light | Hit::Shade => {
                 let room = self.room_cat as usize;
@@ -1507,20 +1241,7 @@ impl Ui<'_> {
             Hit::ClockFormat => {
                 self.clock_12_hour = !self.clock_12_hour;
                 self.settings_changed = true;
-                let g = &mut self.lcd;
-                g.fill_round_rect(14, CLOCK_FORMAT_ROW_Y, W - 28, SETTINGS_ROW_H, 8, HEADER_BG);
-                g.set_text_datum(Datum::MiddleCenter);
-                g.set_font(Font::SansBold9);
-                g.set_text_color(pal::WHITE);
-                g.draw_string(
-                    if self.clock_12_hour {
-                        "Clock format: AM/PM"
-                    } else {
-                        "Clock format: 24-hour"
-                    },
-                    W / 2,
-                    CLOCK_FORMAT_ROW_Y + SETTINGS_ROW_H / 2,
-                );
+                self.draw_options(None);
             }
             Hit::Backlight => {
                 self.mode = Mode::Backlight;
@@ -1551,18 +1272,7 @@ impl Ui<'_> {
             Hit::OtherCat => {
                 self.select_companion();
                 self.seen_revision = self.pet.revision();
-                self.shown_header.clear();
-                self.draw_header(false);
-                self.draw_stats(false);
-                if self.pet.sleeping() != self.shown_sleeping {
-                    self.draw_button(2, false);
-                }
-                self.shown_sleeping = self.pet.sleeping();
-                self.render_stage();
-            }
-            Hit::Options => {
-                self.mode = Mode::Options;
-                self.draw_options(None);
+                self.redraw_all();
             }
             Hit::WiFi => {
                 // The device runs setup, then the cat comes back; Options stays one tap away.
@@ -1597,13 +1307,21 @@ impl Ui<'_> {
                 let i = if hit == Hit::Feed { 0 } else { 2 };
                 self.pressed_btn = i as i8;
                 self.pressed_until = millis().wrapping_add(150);
-                self.draw_button(i, true);
+                if hit == Hit::Sleep && self.pet.bed_time() {
+                    self.pressed_btn = -1;
+                    self.pet.go_to_bed();
+                    self.start_scene(scenes::Scene::Evening);
+                    return;
+                }
                 let reaction = if i == 0 {
                     self.pet.feed()
                 } else {
                     self.pet.toggle_sleep()
                 };
                 self.react(reaction);
+                if reaction == Reaction::Eat {
+                    self.fulfill_wish(Wish::Eat);
+                }
                 if hit == Hit::Sleep && self.pet.sleeping() {
                     self.fulfill_wish(Wish::Nap);
                 }
@@ -1634,6 +1352,11 @@ impl Ui<'_> {
         }
         if r == self.animation().kind && r == Reaction::Purr {
             return; // keep the running heart animation
+        }
+        match r {
+            Reaction::NoCoins => self.toast(text!(40, "A meal costs {} coins", crate::pet::MEAL_PRICE), false),
+            Reaction::SaveFailed => self.toast(text!(40, "Meal could not save"), false),
+            _ => {}
         }
         let now = millis();
         let cat_x = self.cat_x;
@@ -1699,8 +1422,9 @@ impl Ui<'_> {
                 target = target.min(BRIGHTNESS_IDLE);
             }
             if self.idle_clock_at != 0 {
-                target = if self.idle_clock_exit_at != 0 {
-                    self.active_brightness
+                let peeking = self.peek_at != 0 && millis().wrapping_sub(self.peek_at) < PEEK_MS;
+                target = if peeking {
+                    self.active_brightness.min(BRIGHTNESS_IDLE * 2)
                 } else {
                     target.min(if self.pet.sleeping() { 38 } else { 70 })
                 };

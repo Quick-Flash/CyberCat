@@ -1,19 +1,19 @@
-//! The household simulation from Arduino pet.cpp: cats, care, money, rooms and families.
+//! The household simulation: cats, care, money, rooms and families. Daily life is in life.rs.
 //! No drawing here. Saving hands bytes to the caller through [`Pet::take_save`].
 
+use crate::life::{self, Life};
 use crate::sys::{millis, random, time};
-use crate::tz::{self, CLOCK_SET};
+use crate::tz::CLOCK_SET;
 
 pub const TEST_BUILD: bool = cfg!(feature = "test-build");
 
 const K_MAX: i16 = 1000;
 // Saved::sleeping values.
 const AWAKE: u8 = 0;
-const TUCKED_IN: u8 = 1;
+pub(crate) const TUCKED_IN: u8 = 1;
 const DOZED: u8 = 2;
 const WHIM: u8 = 3;
 
-const WEEK_MINUTES: u32 = 7 * 24 * 60;
 const VET_AFTER_MINUTES: u32 = 24 * 60;
 const STARTER_DECOR: u8 =
     (1 << Decor::Lamp as u8) | (1 << Decor::Picture as u8) | (1 << Decor::PottedPlant as u8);
@@ -30,8 +30,6 @@ const NAP_WAKE_ENERGY: i16 = 250;
 const ENERGY_GAIN_WHIM: i32 = 100;
 const WHIM_NAP_CHANCE: i32 = 180;
 const WHIM_WAKE_CHANCE: i32 = 40;
-const NIGHT_START_HOUR: u32 = 21;
-const NIGHT_END_HOUR: u32 = 7;
 const LOVE_DECAY_AWAKE: i32 = 6;
 const LOVE_DECAY_ASLEEP: i32 = 4;
 const HEALTH_LOSS: i32 = 200;
@@ -117,6 +115,7 @@ pub enum Gender {
     Male,
 }
 
+#[macro_export]
 macro_rules! byte_enum {
     ($name:ident { $($variant:ident),* $(,)? }) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -189,7 +188,13 @@ byte_enum!(Outfit {
     Scarf,
     Bell,
     Vest,
-    Cap
+    Cap,
+    // Saved in Life, unknown to firmware before it.
+    Crown,
+    Raincoat,
+    Sweater,
+    Flower,
+    PartyHat
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -230,7 +235,7 @@ pub struct ShelterCat {
 }
 
 pub const NAME_CAPACITY: usize = 11;
-pub const MEAL_PRICE: u16 = 8;
+pub const MEAL_PRICE: u16 = 5;
 pub const RENAME_PRICE: u16 = 35;
 pub const MAX_CATS: u8 = 8;
 const N: usize = MAX_CATS as usize;
@@ -292,6 +297,8 @@ pub struct Household {
     pub features: [CatFeatures; N],
     pub cat_ids: [u32; N],
     pub next_cat_id: u32,
+    /// Saved after the Wi-Fi networks, not by [`Household::io`].
+    pub life: Life,
 }
 
 impl Default for Household {
@@ -337,6 +344,7 @@ impl Default for Household {
             features: [CatFeatures::default(); N],
             cat_ids: [0; N],
             next_cat_id: 1,
+            life: Life::default(),
         }
     }
 }
@@ -502,16 +510,6 @@ pub fn name_str(name: &[u8; NAME_CAPACITY]) -> &str {
     core::str::from_utf8(&name[..len]).unwrap_or("")
 }
 
-// True between NIGHT_START_HOUR and NIGHT_END_HOUR, once the clock is set.
-fn night_time() -> bool {
-    let now = time();
-    if now < CLOCK_SET {
-        return false;
-    }
-    let hour = tz::local(now).hour;
-    hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR
-}
-
 fn kitten() -> Saved {
     Saved {
         sleeping: 0,
@@ -534,6 +532,9 @@ pub struct Pet {
     dirty: bool,
     revision: u32,
     save_queued: bool,
+    /// Setup's night hours, in half hours since midnight.
+    pub night: [u8; 2],
+    day_checked: u32,
 }
 
 impl Default for Pet {
@@ -553,6 +554,8 @@ impl Pet {
             dirty: false,
             revision: 0,
             save_queued: false,
+            night: [44, 14],
+            day_checked: 0,
         }
     }
 
@@ -567,7 +570,7 @@ impl Pet {
                 copy_name(&mut self.house.names[0], "CyberCat");
                 for i in 0..self.house.count as usize {
                     self.house.next_illness[i] =
-                        self.house.care_minute + WEEK_MINUTES + random(1440) as u32;
+                        self.illness_after();
                 }
                 for room in 0..self.count() as usize {
                     self.house.decor[room] |= STARTER_DECOR;
@@ -589,6 +592,7 @@ impl Pet {
         }
         self.last_minute = millis();
         self.last_save = millis();
+        self.begin_life();
     }
 
     /// The household to write to flash, once per save request.
@@ -605,6 +609,9 @@ impl Pet {
         self.house.cats[0] = kitten();
         self.house.cat_ids[0] = self.house.next_cat_id;
         self.house.next_cat_id += 1;
+        self.house.life.offset = previous.life.offset;
+        self.house.life.day = previous.life.day;
+        self.house.life.report_day = previous.life.report_day;
         self.house.decor[0] = STARTER_DECOR;
         self.house.placed_decor[0] = STARTER_DECOR;
         self.init_drawers();
@@ -680,9 +687,6 @@ impl Pet {
             self.house.coins
         }
     }
-    pub fn outfit(&self, cat: u8) -> Outfit {
-        self.house.outfits[cat as usize]
-    }
     pub fn stats(&self) -> &PetStats {
         self.stats_of(self.selected())
     }
@@ -740,6 +744,14 @@ impl Pet {
         self.add_care(&mut stats.energy, -TOY_ENERGY);
         self.active_mut().stats = stats;
         self.changed();
+    }
+
+    /// Playing with a box toy; a favourite counts double.
+    pub(crate) fn toy_gift_play(&mut self, times: i32) {
+        let mut stats = self.active().stats;
+        self.add_care(&mut stats.fun, PLAY_FUN / 2 * times);
+        self.add_care(&mut stats.energy, -4 * TOY_ENERGY);
+        self.active_mut().stats = stats;
     }
 
     pub fn cheer(&mut self, love_gain: u8) {
@@ -878,7 +890,7 @@ impl Pet {
         if self.bond(cat, other) >= 24 {
             "Friend"
         } else {
-            "Acquaintance"
+            "Housemate"
         }
     }
 
@@ -954,7 +966,7 @@ impl Pet {
         } else {
             0
         };
-        self.house.next_illness[selected] = now + WEEK_MINUTES + random(1440) as u32;
+        self.house.next_illness[selected] = self.illness_after();
         self.changed();
     }
 
@@ -1025,7 +1037,7 @@ impl Pet {
         }
     }
 
-    fn commit(&mut self, previous: Household) -> bool {
+    pub(crate) fn commit(&mut self, previous: Household) -> bool {
         if self.save() {
             self.revision += 1;
             return true;
@@ -1103,8 +1115,9 @@ impl Pet {
         self.house.coats[0] = coat;
         self.house.features[0] = features;
         self.house.genders[0] = gender;
-        self.house.next_illness[0] = self.house.care_minute + WEEK_MINUTES + random(1440) as u32;
+        self.house.next_illness[0] = self.illness_after();
         self.house.profile_ready = true;
+        self.house.life.greeted = true;
         self.commit(previous)
     }
 
@@ -1176,11 +1189,12 @@ impl Pet {
         if listing.adult {
             self.house.cats[i].age_minutes = AGE_ADULT_MIN;
         }
+        self.meet_cat(i);
         copy_name(&mut self.house.names[i], listing.name);
         self.house.coats[i] = listing.coat;
         self.house.features[i] = Self::default_features(listing.coat);
         self.house.genders[i] = listing.gender;
-        self.house.next_illness[i] = self.house.care_minute + WEEK_MINUTES + random(1440) as u32;
+        self.house.next_illness[i] = self.illness_after();
         cat
     }
 
@@ -1291,6 +1305,7 @@ impl Pet {
                 };
             }
         }
+        life::rehome(h, &previous, cat, old_index);
         h.selected = if previous.selected == cat {
             0
         } else {
@@ -1336,6 +1351,7 @@ impl Pet {
         self.house.cats[c] = kitten();
         self.house.cat_ids[c] = self.house.next_cat_id;
         self.house.next_cat_id += 1;
+        self.meet_cat(c);
         let mut name = [0u8; NAME_CAPACITY];
         name[..7].copy_from_slice(b"Kitten ");
         name[7] = b'0' + cat + 1;
@@ -1367,7 +1383,7 @@ impl Pet {
                 self.house.retained_kin[other] |= (1u32 << cat) as u8;
             }
         }
-        self.house.next_illness[c] = self.house.care_minute + WEEK_MINUTES + random(1440) as u32;
+        self.house.next_illness[c] = self.illness_after();
     }
 
     pub fn home_room(&self, cat: u8) -> u8 {
@@ -1391,7 +1407,8 @@ impl Pet {
     }
 
     pub fn needs_vet(&self, cat: u8) -> bool {
-        self.sick(cat)
+        self.illness(cat) == life::PAW
+            && !self.in_treatment(cat)
             && self
                 .house
                 .care_minute
@@ -1399,58 +1416,30 @@ impl Pet {
                 >= VET_AFTER_MINUTES
     }
 
-    pub fn treat(&mut self, vet: bool) -> bool {
-        let cat = self.selected();
-        let cost = if vet { VET_PRICE } else { MEDICINE_PRICE };
-        if !self.sick(cat) || (!vet && self.needs_vet(cat)) || self.coins() < cost {
-            return false;
-        }
-        let previous = self.house;
-        self.spend_coins(cost);
-        self.house.sick_since[cat as usize] = 0;
-        self.house.next_illness[cat as usize] =
-            self.house.care_minute + WEEK_MINUTES + random(1440) as u32;
-        add(
-            &mut self.active_mut().stats.health,
-            if vet { 450 } else { 250 },
-        );
-        self.commit(previous)
+    pub(crate) fn add_health(&mut self, cat: u8, amount: i32) {
+        add(&mut self.house.cats[cat as usize].stats.health, amount);
     }
 
     fn update_care(&mut self) {
         let stamp = time();
         if stamp >= CLOCK_SET {
             let utc = stamp / 60;
-            if self.house.last_utc_minute != 0 && utc > self.house.last_utc_minute + 1 {
-                let offline = utc - self.house.last_utc_minute - 1;
-                self.house.care_minute += offline;
-                for i in 0..self.count() as usize {
-                    self.house.cats[i].age_minutes += offline;
-                }
-            }
             self.house.last_utc_minute = utc;
         } else if self.house.last_utc_minute != 0 {
             // While waiting for the clock, count powered minutes without counting them again at sync.
             self.house.last_utc_minute += 1;
         }
         for i in 0..self.count() {
-            let c = i as usize;
-            if !self.sick(i)
-                && self.house.next_illness[c] != 0
-                && self.house.care_minute >= self.house.next_illness[c]
-            {
-                self.house.sick_since[c] = self.house.care_minute;
-                self.changed();
-            }
-            if self.sick(i) {
+            if self.sick(i) && !self.in_treatment(i) {
                 let loss = Self::rate(
                     -ILLNESS_HEALTH_LOSS,
                     Self::drain_percent(self.care_drain()),
                     self.house.care_minute,
                 );
-                add(&mut self.house.cats[c].stats.health, loss);
+                self.add_health(i, loss);
             }
         }
+        self.update_illness();
     }
 
     pub fn price(item: Purchase) -> u16 {
@@ -1470,21 +1459,12 @@ impl Pet {
         self.house.purchases & (1 << item as u8) != 0
     }
 
-    pub fn game_coins(score: u8, bug_hunt: bool) -> u8 {
-        let per = if bug_hunt { 3 } else { 4 };
-        (score / per).min(per)
+    pub fn bug_coins(score: u8) -> u8 {
+        (score / 3).min(3)
     }
 
-    pub fn reward_bug_hunt(&mut self, catches: u8) {
-        self.reward_game(Self::game_coins(catches, true));
-    }
-
-    pub fn reward_fish_catch(&mut self, fish: u8) {
-        self.reward_game(Self::game_coins(fish, false));
-    }
-
-    pub fn reward_board_game(&mut self, puzzle: bool) {
-        self.reward_game(if puzzle { 4 } else { 3 });
+    pub fn reward_board_game(&mut self) {
+        self.reward_game(3);
     }
 
     pub fn reward_duo_game(&mut self, other: u8) {
@@ -1500,12 +1480,12 @@ impl Pet {
         self.reward_game(4);
     }
 
-    fn reward_game(&mut self, coins: u8) {
+    pub(crate) fn reward_game(&mut self, coins: u8) {
         if coins == 0 {
             return;
         }
-        self.house.coins = (self.house.coins as i32 + coins as i32).min(9999) as u16;
-        self.changed();
+        self.house.life.wins_today = self.house.life.wins_today.saturating_add(1);
+        self.earn(coins as u16);
     }
 
     pub fn decor_price(item: Decor) -> u8 {
@@ -1513,7 +1493,7 @@ impl Pet {
     }
 
     pub fn outfit_price(item: Outfit) -> u8 {
-        [0, 30, 38, 46, 54, 68, 58][item as usize]
+        [0, 30, 38, 46, 54, 68, 58, 0, 64, 62, 34, 40][item as usize]
     }
 
     pub fn owns_decor(&self, room: u8, item: Decor) -> bool {
@@ -1587,21 +1567,12 @@ impl Pet {
     }
 
     pub fn owns_outfit(&self, item: Outfit) -> bool {
-        item == Outfit::None || self.house.wardrobe & (1 << item as u8) != 0
-    }
-
-    pub fn set_outfit(&mut self, item: Outfit) -> bool {
-        let old = self.house;
-        if !self.owns_outfit(item) {
-            if self.coins() < Self::outfit_price(item) as u16 {
-                return false;
-            }
-            self.spend_coins(Self::outfit_price(item) as u16);
-            self.house.wardrobe |= 1 << item as u8;
+        match item {
+            Outfit::None => true,
+            Outfit::Crown => self.life().has_find(life::CROWN),
+            _ if item as u8 <= Outfit::Cap as u8 => self.house.wardrobe & (1 << item as u8) != 0,
+            _ => self.house.life.clothes & (1 << item as u16) != 0,
         }
-        let selected = self.house.selected as usize;
-        self.house.outfits[selected] = item;
-        self.commit(old)
     }
 
     pub fn buy(&mut self, item: Purchase) -> bool {
@@ -1615,7 +1586,7 @@ impl Pet {
         self.commit(previous)
     }
 
-    fn spend_coins(&mut self, cost: u16) {
+    pub(crate) fn spend_coins(&mut self, cost: u16) {
         if !self.test_mode() {
             self.house.coins -= cost;
         }
@@ -1623,6 +1594,11 @@ impl Pet {
 
     pub fn update(&mut self) {
         let now = millis();
+        let minute = time() / 60;
+        if minute != self.day_checked {
+            self.day_checked = minute;
+            self.update_day();
+        }
         while now.wrapping_sub(self.last_minute) >= SIM_MINUTE_MS {
             self.last_minute = self.last_minute.wrapping_add(SIM_MINUTE_MS);
             if self.needs_profile() {
@@ -1671,7 +1647,7 @@ impl Pet {
             let wake = match cat.sleeping {
                 DOZED => st.energy >= NAP_WAKE_ENERGY,
                 WHIM => st.energy >= K_MAX || random(WHIM_WAKE_CHANCE) == 0,
-                _ => st.energy >= K_MAX && !night_time(),
+                _ => st.energy >= K_MAX && !self.night_time(),
             };
             if wake {
                 cat.sleeping = AWAKE;
@@ -1706,11 +1682,14 @@ impl Pet {
         if self.active().stats.food > 900 {
             return Reaction::NotHungry;
         }
-        if self.coins() < MEAL_PRICE {
-            return Reaction::NoCoins;
-        }
         let old = self.house;
-        self.spend_coins(MEAL_PRICE);
+        if self.house.life.meals != 0 {
+            self.house.life.meals -= 1;
+        } else if self.coins() < MEAL_PRICE {
+            return Reaction::NoCoins;
+        } else {
+            self.spend_coins(MEAL_PRICE);
+        }
         let mut stats = self.active().stats;
         self.add_care(&mut stats.food, FEED_FOOD);
         self.add_care(&mut stats.energy, FEED_ENERGY);
@@ -1850,7 +1829,7 @@ impl Pet {
         (0..self.count()).any(|cat| self.attention(cat) != Attention::None)
     }
 
-    fn changed(&mut self) {
+    pub(crate) fn changed(&mut self) {
         self.revision = self.revision.wrapping_add(1);
         self.dirty = true;
     }

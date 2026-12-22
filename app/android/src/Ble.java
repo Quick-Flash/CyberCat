@@ -107,8 +107,8 @@ final class Ble {
         return device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE);
     }
 
-    // Hands the board minutes spent over a limit while it was out of reach. True once written.
-    static boolean writeOwed(Context context, String address, long minutes, String token, long timeoutMs) throws Exception {
+    // Hands the board a report ("<minutes over a limit>" or "d<day>,<kept>,<UTC offset>"). True once written.
+    static boolean writeReport(Context context, String address, String report, String token, long timeoutMs) throws Exception {
         long deadline = System.currentTimeMillis() + timeoutMs;
         BlockingQueue<Object> events = new LinkedBlockingQueue<>();
         BluetoothGatt gatt = open(context, address, events);
@@ -117,7 +117,7 @@ final class Ble {
             BluetoothGattService service = gatt.getService(SERVICE);
             BluetoothGattCharacteristic owed = service == null ? null : service.getCharacteristic(OWED);
             if (owed == null) return false;  // older firmware
-            owed.setValue((minutes + ":" + token).getBytes("UTF-8"));
+            owed.setValue((report + ":" + token).getBytes("UTF-8"));
             owed.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
             if (!gatt.writeCharacteristic(owed)) return false;
             next(events, deadline);

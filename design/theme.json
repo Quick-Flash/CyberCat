@@ -15,16 +15,20 @@
   "levels": {"good_above": 50, "low_above": 25, "health_alert_below": 30},
   "phone": {
     "light": {
-      "background": [246, 245, 241], "card": [255, 255, 255], "text": [32, 33, 31],
-      "muted": [105, 106, 101], "track": [232, 230, 226], "portrait": [255, 248, 238],
-      "alert-bg": [252, 228, 225], "alert-text": [163, 52, 40],
-      "accent": [214, 110, 44], "accent-text": [255, 255, 255]
+      "background": [255, 248, 238], "card": [255, 255, 255], "text": [40, 34, 48],
+      "muted": [106, 96, 114], "track": [232, 223, 220], "portrait": [199, 230, 255],
+      "alert-bg": [160, 48, 72], "alert-text": [255, 255, 255], "accent": [96, 79, 128],
+      "accent-text": [255, 255, 255], "deck": [62, 53, 83], "deck-text": [255, 248, 238],
+      "deck-muted": [207, 196, 224], "deck-on": [96, 79, 128], "gold": [250, 200, 60],
+      "gold-dim": [217, 165, 68]
     },
     "dark": {
       "background": [27, 25, 33], "card": [40, 37, 48], "text": [242, 239, 246],
-      "muted": [170, 165, 180], "track": [62, 58, 72], "portrait": [255, 248, 238],
-      "alert-bg": [80, 34, 38], "alert-text": [255, 170, 160],
-      "accent": [240, 150, 80], "accent-text": [32, 22, 14]
+      "muted": [170, 165, 180], "track": [62, 58, 72], "portrait": [74, 98, 128],
+      "alert-bg": [130, 40, 60], "alert-text": [255, 240, 240], "accent": [190, 170, 230],
+      "accent-text": [32, 24, 44], "deck": [46, 40, 62], "deck-text": [255, 248, 238],
+      "deck-muted": [190, 178, 210], "deck-on": [96, 79, 128], "gold": [250, 200, 60],
+      "gold-dim": [190, 145, 60]
     }
   }
 }

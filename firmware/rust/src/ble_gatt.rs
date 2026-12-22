@@ -184,6 +184,22 @@ pub fn process(request: &[u8], response: &mut [u8; 512], _clock: u32) -> usize {
                 12 => {
                     if let Some(colon) = request[3..].iter().position(|&byte| byte == b':') {
                         let value = &request[3..];
+                        let token_ok = companion::token_matches(&value[colon + 1..]);
+                        // A finished phone day: "d<day>,<0 or 1>,<UTC offset>:<token>".
+                        if value[0] == b'd' {
+                            let mut parts = core::str::from_utf8(&value[1..colon]).unwrap_or("").split(',');
+                            let mut number = || parts.next().and_then(|part| part.parse::<i32>().ok());
+                            if let (Some(day), Some(kept), Some(offset)) = (number(), number(), number())
+                                && token_ok
+                            {
+                                companion::set_utc_offset(offset);
+                                if !companion::report_day(true, day as u16, kept == 1) {
+                                    return error(response, opcode, handle, 0x11);
+                                }
+                            }
+                            response[0] = 0x13;
+                            return 1;
+                        }
                         let mut minutes = 0u32;
                         let mut valid_number = colon != 0;
                         for &digit in &value[..colon] {
@@ -195,7 +211,7 @@ pub fn process(request: &[u8], response: &mut [u8; 512], _clock: u32) -> usize {
                                 .saturating_mul(10)
                                 .saturating_add(u32::from(digit - b'0'));
                         }
-                        if valid_number && companion::token_matches(&value[colon + 1..]) {
+                        if valid_number && token_ok {
                             companion::apply_limit(
                                 true,
                                 now_ms(),
@@ -285,7 +301,7 @@ mod tests {
         assert!(
             core::str::from_utf8(&out[1..first])
                 .unwrap()
-                .starts_with("{\"schema\":1")
+                .starts_with("{\"schema\":2")
         );
         assert_eq!(first, 23);
         let mut expected = [0; companion::STATUS_CAPACITY];

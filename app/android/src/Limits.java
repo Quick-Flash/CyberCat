@@ -105,6 +105,7 @@ final class Limits {
         return new JSONObject().put("enabled", prefs.getBoolean("enabled", false))
                 .put("bedtime", prefs.getBoolean("bedtime", false))
                 .put("bedStart", prefs.getInt("bedStart", 22)).put("bedEnd", prefs.getInt("bedEnd", 7))
+                .put("overMs", today ? prefs.getLong("overMs", 0) : 0)
                 .put("access", hasAccess(context)).put("apps", new JSONArray(apps));
     }
 

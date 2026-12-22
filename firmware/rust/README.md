@@ -39,18 +39,17 @@ This selects the E32R24P ST7789 panel at 80 MHz and its dedicated SPI3 touch bus
 
 The display stays on PRO and the Wi-Fi/BLE task initializes on APP. The vendored `esp-radio` 1.0.0-rc.0 patch selects the ESP32 native BLE controller core from the initializing CPU and places unspecified Wi-Fi driver jobs on their creating CPU. Touch uses blocking SPI3 and releases its scheduler boot pin after initialization. The two work-stealing Embassy workers can then schedule touch on either core.
 
-Lift after each calibration cross. Reopen calibration from the gear menu. Name the first cat, choose its appearance, and tap **Start**. Fresh households start with zero coins. **Play** opens all six games. **Rooms**, **Items**, and **Shop** open household, inventory, and customization screens. Earn coins to buy decor, outfits, or a spare room for adoption. Add `test-build` for temporary stats, illness, and family controls.
+Lift after each calibration cross. Reopen calibration from **Setup**. Name the first cat, choose its appearance, and tap **Start**. Fresh households start with zero coins. **Play** opens all six games. **Cats**, **Toys**, **Shop** and **Setup** open the other screens. Earn coins to buy decor, outfits, or a spare room for adoption. Add `test-build` for temporary stats, illness, and family controls.
 
 The 64 KiB journal stores up to 32 2 KiB full-household records across sixteen flash sectors, spreading erase wear and retaining older save states. Records include cats, relationships, purchases, room customization, care settings, clock format, brightness, touch calibration, pairing, and saved Wi-Fi networks. It reads legacy single-cat Rust records. Flash the older Rust app together with its saved partition backup if rolling back to that save format.
 
-Send `T` followed by ten Unix timestamp digits and a newline over UART at 115200 to sync time. Night brightness and overnight simulation use Mountain time, including daylight saving. Backlight previews commit on **Save & Back**.
+Send `T` followed by ten Unix timestamp digits and a newline over UART at 115200 to sync time. Night brightness and overnight simulation use the UTC offset sent by the companion app, or Mountain time with daylight saving until then. Backlight previews commit on **Save & Back**.
 
-Run host checks from `firmware/rust`. The reference build uses LovyanGFX 1.3.1 under `build/hostref` at the repository root. See `host/ref/build.sh` for its source location.
+Run host checks from `firmware/rust`. The drawing comparison uses LovyanGFX 1.3.1 under `build/hostref` at the repository root. See `host/ref/build.sh` for its source location. `host/ui_compare.sh` and `host/ui` compare against the old Arduino screens, which the current layout no longer matches.
 
 ```sh
 cargo +stable test --manifest-path host/sim/Cargo.toml
-host/ui_compare.sh
 host/gfx_compare.sh
 ```
 
-The room build includes Wi-Fi setup, saved networks, DHCP, SNTP, local status and portraits, mDNS, and the companion BLE service. Open **Options → Set up Wi-Fi** to pair or change networks. The optional non-room `radio-probe` runs passive Wi-Fi scans and a diagnostic BLE advertisement named `CyberCat SMP`. See the port plan for remaining hardware checks.
+The room build includes Wi-Fi setup, saved networks, DHCP, SNTP, local status and portraits, mDNS, and the companion BLE service. Open **Setup → Set up Wi-Fi** to pair or change networks. The optional non-room `radio-probe` runs passive Wi-Fi scans and a diagnostic BLE advertisement named `CyberCat SMP`. See the port plan for remaining hardware checks.

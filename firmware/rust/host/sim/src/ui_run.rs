@@ -157,10 +157,10 @@ impl Run {
         print!(" spare={}", u8::from(pet.room_ready()));
         for i in 0..pet.count() {
             print!(
-                " [room={} paint={} outfit={} partner={} bonds=",
+                " [room={} paint={} worn={} partner={} bonds=",
                 pet.home_room(i),
                 pet.room_color(i),
-                pet.outfit(i) as u8,
+                pet.worn(i),
                 pet.partner(i)
             );
             for j in 0..pet.count() {
@@ -231,6 +231,32 @@ pub fn run(script: &str, out: &str) {
                 assert!((0..=9999).contains(&n(1)));
                 run.ui.pet.house.coins = n(1) as u16;
             }
+            // Buys a room and adopts from today's shelter list, keeping the coins.
+            "adopt" => {
+                let pet = &mut run.ui.pet;
+                let (coins, selected) = (pet.house.coins, pet.selected());
+                pet.house.coins = 9999;
+                assert!(pet.buy_room() && pet.adopt(pet.shelter_day(), n(1) as u8));
+                pet.select(selected);
+                pet.house.coins = coins;
+            }
+            "finds" => run.ui.pet.house.life.finds = n(1) as u32,
+            // A phone day that was good (1) or bad (0).
+            "report" => {
+                let day = run.ui.pet.life().day;
+                run.ui.pet.report_day(day, n(1) != 0);
+            }
+            "sick" => {
+                let cat = run.ui.pet.selected() as usize;
+                run.ui.pet.house.sick_since[cat] = run.ui.pet.house.care_minute.max(1);
+                run.ui.pet.house.life.cats[cat].illness = n(1) as u8;
+            }
+            "wish" => {
+                let cat = run.ui.pet.selected();
+                run.ui.pet.make_wish(cat, n(1) as u8, n(2) as u8, n(3) != 0);
+            }
+            "born" => run.ui.pet.house.life.cats[run.ui.pet.selected() as usize].born -= n(1) as u16,
+            "played" => run.ui.pet.house.cats[run.ui.pet.selected() as usize].age_minutes += n(1) as u32 * 1440,
             _ => panic!("bad script line: {line}"),
         }
     }

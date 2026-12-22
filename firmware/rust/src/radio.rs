@@ -501,6 +501,9 @@ async fn local_http<const SECONDARY: bool>(
             let mut good = false;
             let mut owed = None;
             let mut over = None;
+            let mut day = None;
+            let mut kept = false;
+            let mut offset = None;
             for field in body.split('&') {
                 if let Some((key, value)) = field.split_once('=') {
                     match key {
@@ -509,18 +512,25 @@ async fn local_http<const SECONDARY: bool>(
                         "good" => good = value == "1",
                         "owed" => owed = value.parse().ok(),
                         "over" => over = Some(value == "1"),
+                        "day" => day = value.parse().ok(),
+                        "ok" => kept = value == "1",
+                        "offset" => offset = value.parse().ok(),
                         _ => {}
                     }
                 }
             }
+            let token_ok = crate::companion::token_matches(token.as_bytes());
+            if let Some(offset) = offset.filter(|_| token_ok) {
+                crate::companion::set_utc_offset(offset);
+            }
             let ok = crate::companion::apply_limit(
-                crate::companion::token_matches(token.as_bytes()),
+                token_ok,
                 crate::sys::millis(),
                 goal,
                 good,
                 owed,
                 over,
-            );
+            ) && day.is_none_or(|day| crate::companion::report_day(token_ok, day, kept));
             write_http(
                 &mut socket,
                 if ok { 204 } else { 403 },

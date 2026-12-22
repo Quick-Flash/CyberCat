@@ -103,6 +103,7 @@ public class UsageMonitor extends Service {
         try {
             daily = savedDay == day ? new JSONObject(prefs.getString("daily", "{}")) : new JSONObject();
             JSONObject limits = new JSONObject(prefs.getString("limits", "{}"));
+            if (savedDay != day) finishDay(prefs, savedDay, limits);
             long cursor = savedDay == day ? prefs.getLong("cursor", day - 1) : day - 1;
             String active = prefs.getString("active", "");
             long sessionStart = prefs.getLong("sessionStart", 0);
@@ -132,6 +133,8 @@ public class UsageMonitor extends Service {
             accountedUntil = now;
             String reason = overReason(prefs, limits, daily, active, sessionStart, now);
             remind(active, reason, now);
+            if (reason != null && overAt > 0)
+                prefs.edit().putLong("overMs", prefs.getLong("overMs", 0) + Math.min(now - overAt, 60_000)).apply();
             reportToCat(reason != null, now);
             // A good app in use wears down the cats' grudge; nothing to bank if the cat is away.
             JSONObject good = limits.optJSONObject(active);
@@ -143,6 +146,27 @@ public class UsageMonitor extends Service {
                     .putLong("accountedUntil", accountedUntil)
                     .putString("daily", daily.toString()).apply();
         } catch (Exception error) { android.util.Log.e("CyberCatUsage", "usage check failed", error); }
+    }
+
+    // A minute over any limit makes it a bad day: enough time to put the phone down first.
+    static final long BAD_DAY_MS = 60_000;
+
+    static boolean hasLimits(JSONObject limits) {
+        for (java.util.Iterator<String> keys = limits.keys(); keys.hasNext();) {
+            JSONObject limit = limits.optJSONObject(keys.next());
+            if (limit != null && !limit.has("goal")) return true;
+        }
+        return false;
+    }
+
+    // The first check of a new day tells the cat how the last one went. No limits, no report.
+    private void finishDay(SharedPreferences prefs, long start, JSONObject limits) throws Exception {
+        if (start != 0 && hasLimits(limits)) {
+            long day = (start + java.util.TimeZone.getDefault().getOffset(start)) / 86_400_000;
+            Owed.addDay(this, day, prefs.getLong("overMs", 0) < BAD_DAY_MS);
+        }
+        prefs.edit().putLong("overMs", 0).putLong("day", todayStart()).putString("daily", "{}")
+                .putLong("cursor", todayStart() - 1).putLong("accountedUntil", todayStart()).apply();
     }
 
     // While a limited app is over its limit, or open at bedtime: a reminder straight away and then
@@ -227,7 +251,7 @@ public class UsageMonitor extends Service {
     private void reportToCat(boolean over, long now) {
         long overMs = over && overAt > 0 ? Math.min(now - overAt, 60_000) : 0;
         overAt = over ? now : 0;
-        boolean tryOwed = !over && Owed.minutes(this) > 0 && now - owedTriedAt > 120_000;
+        boolean tryOwed = !over && Owed.waiting(this) && now - owedTriedAt > 120_000;
         if (tryOwed) owedTriedAt = now;
         if (!over && !reportedOver && !tryOwed) return;
         boolean report = over || reportedOver;
@@ -254,7 +278,7 @@ public class UsageMonitor extends Service {
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-            byte[] body = ("token=" + java.net.URLEncoder.encode(token, "UTF-8") + "&" + fields).getBytes("UTF-8");
+            byte[] body = ("token=" + java.net.URLEncoder.encode(token, "UTF-8") + "&offset=" + Owed.offsetMinutes() + "&" + fields).getBytes("UTF-8");
             try (java.io.OutputStream output = connection.getOutputStream()) { output.write(body); }
             int code = connection.getResponseCode();
             if (code != 204) android.util.Log.w("CyberCatUsage", "cat answered " + code);

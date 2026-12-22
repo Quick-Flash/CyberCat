@@ -17,6 +17,8 @@ mod fonts;
 mod gfx;
 #[path = "../../../src/icons.rs"]
 mod icons;
+#[path = "../../../src/life.rs"]
+mod life;
 #[path = "../../../src/math.rs"]
 mod math;
 #[path = "../../../src/pet.rs"]
@@ -155,7 +157,8 @@ fn gfx_script(script: &str, out: &str) {
                     tail: f(28),
                     breathe: n(29) as u8,
                     blush: n(30) != 0,
-                    outfit: n(31) as u8,
+                    worn: if n(31) != 0 { 1 << n(31) } else { 0 },
+                    cone: false,
                     scratch: f(32),
                     scratch_phase: f(33),
                     scratch_target: f(34),
@@ -175,7 +178,6 @@ fn gfx_script(script: &str, out: &str) {
                     n(9) != 0,
                 );
             }
-            "bug" => art::draw_hunt_bug(&mut g, n(1), n(2), n(3), n(4) != 0, f(5), n(6) as u32),
             "mouse" => art::draw_maze_mouse(&mut g, n(1), n(2), n(3), n(4), f(5), n(6)),
             "heart" => art::draw_heart(&mut g, n(1), n(2), n(3), c(4)),
             "fish" => art::draw_fish(&mut g, n(1), n(2), n(3), c(4)),

@@ -43,11 +43,6 @@ impl Clock {
     pub fn local_minute(&self, uptime: u64) -> Option<u16> {
         self.unix(uptime).map(local_minute)
     }
-
-    pub fn is_night(&self, uptime: u64) -> bool {
-        self.local_minute(uptime)
-            .is_some_and(|minute| !(7 * 60..21 * 60).contains(&minute))
-    }
 }
 
 #[derive(Default)]
