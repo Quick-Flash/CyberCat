@@ -105,6 +105,9 @@ final class Limits {
         return new JSONObject().put("enabled", prefs.getBoolean("enabled", false))
                 .put("bedtime", prefs.getBoolean("bedtime", false))
                 .put("bedStart", prefs.getInt("bedStart", 22)).put("bedEnd", prefs.getInt("bedEnd", 7))
+                .put("history", UsageMonitor.history(prefs))
+                .put("today", UsageMonitor.calendarDay(System.currentTimeMillis()))
+                .put("bedNow", UsageMonitor.bedtime(prefs, System.currentTimeMillis()))
                 .put("overMs", today ? prefs.getLong("overMs", 0) : 0)
                 .put("access", hasAccess(context)).put("apps", new JSONArray(apps));
     }
@@ -128,7 +131,28 @@ final class Limits {
         return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.getPackageName()) == AppOpsManager.MODE_ALLOWED;
     }
 
-    private static String label(Context context, String name) {
+    // The limit that runs out first today, for the widget. Empty when nothing is tracked.
+    static String left(Context context) {
+        try {
+            JSONObject state = state(context, context.getSharedPreferences(UsageMonitor.PREFS, Context.MODE_PRIVATE));
+            if (!state.getBoolean("enabled") || !state.getBoolean("access")) return "";
+            JSONArray apps = state.getJSONArray("apps");
+            String first = "";
+            long least = Long.MAX_VALUE;
+            for (int i = 0; i < apps.length(); i++) {
+                JSONObject app = apps.getJSONObject(i);
+                long left = Math.max(0, app.getInt("daily") - app.getLong("used"));
+                if (app.getBoolean("goal") || left >= least) continue;
+                least = left;
+                first = app.getString("label");
+            }
+            if (first.isEmpty()) return "";
+            if (state.getBoolean("bedNow")) return "It's bedtime";
+            return least == 0 ? first + " is used up today" : least + " min of " + first + " left";
+        } catch (Exception error) { return ""; }
+    }
+
+    static String label(Context context, String name) {
         try { return context.getPackageManager().getApplicationLabel(context.getPackageManager().getApplicationInfo(name, 0)).toString(); }
         catch (Exception ignored) { return name; }
     }

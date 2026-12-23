@@ -55,6 +55,8 @@ public class UsageMonitor extends Service {
         } else {
             context.stopService(intent);
         }
+        CareJob.schedule(context);
+        CatWidget.update(context);
     }
 
     @Override public void onCreate() {
@@ -133,6 +135,7 @@ public class UsageMonitor extends Service {
             accountedUntil = now;
             String reason = overReason(prefs, limits, daily, active, sessionStart, now);
             remind(active, reason, now);
+            if (reason == null) warn(prefs, limits, daily, active, sessionStart, now);
             if (reason != null && overAt > 0)
                 prefs.edit().putLong("overMs", prefs.getLong("overMs", 0) + Math.min(now - overAt, 60_000)).apply();
             reportToCat(reason != null, now);
@@ -145,6 +148,7 @@ public class UsageMonitor extends Service {
                     .putString("active", active).putLong("sessionStart", sessionStart)
                     .putLong("accountedUntil", accountedUntil)
                     .putString("daily", daily.toString()).apply();
+            CatWidget.update(this);
         } catch (Exception error) { android.util.Log.e("CyberCatUsage", "usage check failed", error); }
     }
 
@@ -162,11 +166,64 @@ public class UsageMonitor extends Service {
     // The first check of a new day tells the cat how the last one went. No limits, no report.
     private void finishDay(SharedPreferences prefs, long start, JSONObject limits) throws Exception {
         if (start != 0 && hasLimits(limits)) {
-            long day = (start + java.util.TimeZone.getDefault().getOffset(start)) / 86_400_000;
-            Owed.addDay(this, day, prefs.getLong("overMs", 0) < BAD_DAY_MS);
+            Owed.addDay(this, calendarDay(start), prefs.getLong("overMs", 0) < BAD_DAY_MS);
         }
+        if (start != 0) keepDay(prefs, start, limits);
         prefs.edit().putLong("overMs", 0).putLong("day", todayStart()).putString("daily", "{}")
                 .putLong("cursor", todayStart() - 1).putLong("accountedUntil", todayStart()).apply();
+    }
+
+    // The last six finished days, for the week view: minutes in each tracked app, and whether every
+    // limit was kept (absent when there were none). Today's come from "daily".
+    private static final int HISTORY_DAYS = 6;
+    private static void keepDay(SharedPreferences prefs, long start, JSONObject limits) throws Exception {
+        JSONObject daily = new JSONObject(prefs.getString("daily", "{}")), apps = new JSONObject();
+        for (java.util.Iterator<String> keys = limits.keys(); keys.hasNext();) {
+            String app = keys.next();
+            apps.put(app, daily.optLong(app) / 60_000);
+        }
+        JSONObject day = new JSONObject().put("day", calendarDay(start)).put("apps", apps);
+        if (hasLimits(limits)) day.put("good", prefs.getLong("overMs", 0) < BAD_DAY_MS);
+        org.json.JSONArray days = history(prefs).put(day);
+        while (days.length() > HISTORY_DAYS) days.remove(0);
+        prefs.edit().putString("history", days.toString()).apply();
+    }
+
+    static org.json.JSONArray history(SharedPreferences prefs) throws Exception {
+        return new org.json.JSONArray(prefs.getString("history", "[]"));
+    }
+
+    // Days since 1970 on the phone's calendar.
+    static long calendarDay(long time) { return (time + java.util.TimeZone.getDefault().getOffset(time)) / 86_400_000; }
+
+    // Five minutes before the open app reaches a limit, once per day or sitting. Limits of five
+    // minutes or less get no warning: it would come the moment the app opens.
+    private static final long WARN_MS = 5 * 60_000;
+    private void warn(SharedPreferences prefs, JSONObject limits, JSONObject daily, String active, long sessionStart, long now) throws Exception {
+        JSONObject limit = limits.optJSONObject(active);
+        if (limit == null || limit.has("goal")) return;
+        long dailyLimit = limit.optLong("daily", 0) * 60_000, sessionLimit = limit.optLong("session", 0) * 60_000;
+        long dailyLeft = dailyLimit > WARN_MS ? dailyLimit - daily.optLong(active) : Long.MAX_VALUE;
+        long sessionLeft = sessionLimit > WARN_MS && sessionStart > 0 ? sessionLimit - (now - sessionStart) : Long.MAX_VALUE;
+        long left = Math.min(dailyLeft, sessionLeft);
+        if (left > WARN_MS) return;
+        // What each app was last warned about.
+        JSONObject warned = new JSONObject(prefs.getString("warned", "{}"));
+        String about = dailyLeft <= sessionLeft ? "day " + todayStart() : "sitting " + sessionStart;
+        if (about.equals(warned.optString(active))) return;
+        prefs.edit().putString("warned", warned.put(active, about).toString()).apply();
+        long minutes = (left + 59_999) / 60_000;
+        String title = minutes + (minutes == 1 ? " minute of " : " minutes of ") + Limits.label(this, active) + " left";
+        String text = CatWidget.catName(this) + " is watching. " + (dailyLeft <= sessionLeft ? "That's all for today." : "Then it's time for a break.");
+        show(active.hashCode(), ALERTS, title, text);
+    }
+
+    private void show(int id, String channel, String title, String text) {
+        PendingIntent tap = PendingIntent.getActivity(this, 0, new Intent(this, CompanionActivity.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(id, new Notification.Builder(this, channel)
+                .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title)
+                .setContentText(text).setContentIntent(tap).setAutoCancel(true).build());
     }
 
     // While a limited app is over its limit, or open at bedtime: a reminder straight away and then
@@ -292,15 +349,7 @@ public class UsageMonitor extends Service {
     }
 
     private void notifyGoal(String app) {
-        String label = app;
-        try { label = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(app, 0)).toString(); }
-        catch (Exception ignored) { }
-        PendingIntent tap = PendingIntent.getActivity(this, 0, new Intent(this, CompanionActivity.class),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification done = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Goal met: " + label)
-                .setContentText("Your cat is proud of you.").setContentIntent(tap).setAutoCancel(true).build();
-        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify((app + "goal").hashCode(), done);
+        show((app + "goal").hashCode(), CHANNEL, "Goal met: " + Limits.label(this, app), "Your cat is proud of you.");
     }
 
     private static void account(JSONObject daily, String active, long from, long to, long day) throws Exception {
@@ -311,17 +360,10 @@ public class UsageMonitor extends Service {
     }
 
     private void notifyLimit(String app, String kind) {
-        String label = app;
-        try { label = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(app, 0)).toString(); }
-        catch (Exception ignored) { }
-        Intent open = new Intent(this, CompanionActivity.class);
-        PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String label = Limits.label(this, app);
         String message = (kind.equals("bedtime") ? "It's bedtime, and " + label + " is a limited app"
                 : (kind.equals("session") ? "Session limit reached in " : "Daily limit reached in ") + label)
                 + ". Your cat sulks until you stop.";
-        Notification alert = new Notification.Builder(this, ALERTS)
-                .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Time to put " + label + " down")
-                .setContentText(message).setContentIntent(tap).setAutoCancel(true).build();
-        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify((app + kind).hashCode(), alert);
+        show((app + kind).hashCode(), ALERTS, "Time to put " + label + " down", message);
     }
 }

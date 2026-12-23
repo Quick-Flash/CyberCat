@@ -481,9 +481,14 @@ impl Ui<'_> {
         self.laser_near_at = 0;
     }
 
-    /// Phone limits arrive with the radio (phase 6); until then only a held grudge sulks.
-    pub(super) fn sulking(&self) -> bool {
+    /// While the phone is over a limit, and for a while after it was put down.
+    pub fn sulking(&self) -> bool {
         self.grudge_until != 0 || crate::companion::phone_over_limit(crate::sys::millis())
+    }
+
+    /// Time left on the grudge, for the phone's countdown.
+    pub fn sulk_seconds(&self, now: u32) -> u32 {
+        if self.grudge_until == 0 { 0 } else { (self.grudge_until.wrapping_sub(now) as i32).max(0) as u32 / 1000 }
     }
 
     pub(super) fn ease_grudge(&mut self, ms: u32, now: u32) {

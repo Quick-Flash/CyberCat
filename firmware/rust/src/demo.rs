@@ -175,7 +175,7 @@ pub async fn run(
     let mut brightness = 204;
 
     loop {
-        crate::companion::render_pending_preview(&ui.pet);
+        crate::companion::render_pending_preview(&ui.pet, ui.sulking());
         let now = Instant::now();
         let mut serial_bytes = [0; 32];
         let count = serial.read_buffered(&mut serial_bytes).unwrap_or_default();
@@ -210,6 +210,7 @@ pub async fn run(
                 ip,
                 sys::time(),
                 crate::companion::phone_over_limit(sys::millis()),
+                ui.sulk_seconds(sys::millis()),
             );
         }
         ui.update_wifi_setup(crate::radio::wifi_setup_active(), crate::radio::wifi_result());

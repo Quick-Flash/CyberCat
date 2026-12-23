@@ -40,6 +40,8 @@ pub enum Eyes {
     Closed,
     Happy,
     Sad,
+    /// Lids slanting down to the nose.
+    Grumpy,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -256,12 +258,19 @@ impl Painter {
 
 fn draw_eye(g: &mut Gfx, p: &Painter, ex: f32, ey: f32, pose: &CatPose) {
     match pose.eyes {
-        Eyes::Open | Eyes::Sad => {
+        Eyes::Open | Eyes::Sad | Eyes::Grumpy => {
             let lx = pose.look as f32 / 0.5f32.max(p.s);
             let ry = pose.eye_height - if pose.eyes == Eyes::Sad { 2.0 } else { 0.0 };
             p.ellipse(g, ex + lx, ey, pose.eye_width, ry, pose.iris);
             p.ellipse(g, ex + lx, ey + 1.0, pose.eye_width * 0.57, ry - 2.0, pal::INK);
-            p.circle(g, ex + lx - 2.0, ey - 3.0, 2.0, pal::WHITE);
+            if pose.eyes == Eyes::Grumpy {
+                let side = ex.signum();
+                let (outer, inner) = (ex + side * 8.0, ex - side * 7.0);
+                p.line(g, outer, ey - 9.0, inner, ey - 4.5, 6.0, pose.fur);
+                p.line(g, outer, ey - 6.0, inner, ey - 1.0, 2.2, pal::INK);
+            } else {
+                p.circle(g, ex + lx - 2.0, ey - 3.0, 2.0, pal::WHITE);
+            }
         }
         Eyes::Closed => p.arc(g, ex, ey - 2.0, 7.0, 2.2, 20.0, 160.0, pal::INK),
         Eyes::Happy => p.arc(g, ex, ey + 4.0, 7.0, 2.2, 200.0, 340.0, pal::INK),

@@ -874,7 +874,7 @@ fn stage_name(s: Stage) -> &'static str {
 }
 
 /// Draws the 96x96 portrait; top skips that many rows, for rendering in strips.
-pub fn render_cat_portrait(target: &mut Gfx, pet: &Pet, cat: u8, top: i32) {
+pub fn render_cat_portrait(target: &mut Gfx, pet: &Pet, cat: u8, top: i32, sulking: bool) {
     let mut pose = CatPose {
         scale: cat_scale(pet.stage_of(cat)),
         ..CatPose::default()
@@ -882,6 +882,10 @@ pub fn render_cat_portrait(target: &mut Gfx, pet: &Pet, cat: u8, top: i32) {
     dress_cat(&mut pose, pet, cat);
     pose.eyes = if pet.sleeping_cat(cat) {
         art::Eyes::Closed
+    } else if sulking {
+        pose.mouth = art::Mouth::Frown;
+        pose.blush = false;
+        art::Eyes::Grumpy
     } else {
         art::Eyes::Open
     };

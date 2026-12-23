@@ -292,7 +292,7 @@ mod tests {
         reset_connection();
         let mut pet = Pet::new();
         pet.begin(None);
-        companion::publish_status(&pet, "0123456789ab", "", 1_800_000_000, false);
+        companion::publish_status(&pet, "0123456789ab", "", 1_800_000_000, false, 0);
         let mut out = [0; 512];
         assert_eq!(process(&[0x12, 5, 0, 0, 0], &mut out, 0), 1);
         let first = process(&[0x0a, 3, 0], &mut out, 0);

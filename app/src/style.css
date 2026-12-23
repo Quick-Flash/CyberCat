@@ -64,12 +64,30 @@
 .find-art { display: block; width: 54px; height: 54px; image-rendering: pixelated; }
 .find-unknown { height: 54px; font-size: 34px; line-height: 54px; font-weight: 700; text-align: center; color: var(--cc-muted); }
 .find-name { font-size: 12px; font-weight: 600; }
-.streak { display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 18px; background: var(--cc-deck); color: var(--cc-deck-text); }
-.streak-label { font-size: 14px; color: var(--cc-deck-muted); }
-.streak-day { font-size: 32px; font-weight: 700; }
+.deck { display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 18px; background: var(--cc-deck); color: var(--cc-deck-text); }
+.deck-label { font-size: 14px; color: var(--cc-deck-muted); }
+.deck-title { font-size: 30px; font-weight: 700; }
 .stairs { display: flex; gap: 4px; align-items: flex-end; margin-top: 8px; }
 .stair { display: flex; flex-direction: column; flex: 1; align-items: center; gap: 3px; min-width: 0; }
 .stair-coins { font-size: 11px; color: var(--cc-deck-muted); }
 .stair-bar { width: 100%; border-radius: 4px; background: var(--cc-deck-on); }
 .stair-done { background: var(--cc-gold); }
 .banner { display: flex; flex-direction: column; gap: 10px; padding: 0 18px; }
+.faces { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.stepper { display: flex; align-items: center; justify-content: space-between; }
+.stepper-value { font-size: 28px; font-weight: 700; }
+.stepper .step { width: 64px; height: 52px; min-height: 52px; font-size: 28px; font-weight: 700; border-radius: 16px; }
+.hours { display: flex; height: 14px; border-radius: 7px; overflow: hidden; }
+.hours-day { height: 14px; background: var(--cc-gold); }
+.hours-night { height: 14px; background: var(--cc-accent); }
+.limit-track { height: 12px; border-radius: 6px; background: var(--cc-track); overflow: hidden; }
+.limit-track > .meter-fill { height: 12px; }
+.moment-picture { display: block; width: 72px; height: 72px; flex-shrink: 0; border-radius: 12px; image-rendering: pixelated; }
+.week-minutes { font-size: 12px; color: var(--cc-muted); }
+.week-letter { font-size: 13px; color: var(--cc-muted); }
+.week-today { color: var(--cc-text); font-weight: 700; }
+.week-bar { width: 100%; border-radius: 4px; background: var(--cc-track); }
+.week-key { display: flex; gap: 8px; align-items: center; }
+.week-dot { width: 12px; height: 12px; border-radius: 6px; }
+.week-good { background: var(--cc-gold); }
+.week-bad { background: var(--cc-critical); }

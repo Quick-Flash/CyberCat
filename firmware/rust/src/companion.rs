@@ -133,12 +133,12 @@ impl StatusCache {
 pub static STATUS: Mutex<CriticalSectionRawMutex, RefCell<StatusCache>> =
     Mutex::new(RefCell::new(StatusCache::new()));
 
-pub fn publish_status(pet: &Pet, device_id: &str, ip: &str, timestamp: u32, agitated: bool) {
+pub fn publish_status(pet: &Pet, device_id: &str, ip: &str, timestamp: u32, agitated: bool, sulk: u32) {
     CAT_COUNT.store(pet.count(), Ordering::Release);
     STATUS.lock(|cell| {
         let mut cache = cell.borrow_mut();
         let old_revision = cache.revision;
-        let Ok(len) = write_status(pet, device_id, ip, timestamp, agitated, &mut cache.live) else {
+        let Ok(len) = write_status(pet, device_id, ip, timestamp, agitated, sulk, &mut cache.live) else {
             return;
         };
         cache.live_len = len;
@@ -169,7 +169,7 @@ pub async fn render_preview(cat: u8, top: u8) -> bool {
     true
 }
 
-pub fn render_pending_preview(pet: &Pet) {
+pub fn render_pending_preview(pet: &Pet, sulking: bool) {
     let request = PREVIEW_REQUEST.load(Ordering::Acquire);
     if request == PREVIEW_DONE.load(Ordering::Relaxed) {
         return;
@@ -181,14 +181,14 @@ pub fn render_pending_preview(pet: &Pet) {
         return;
     }
     if let Ok(mut buffer) = PREVIEW_ROW.try_lock() {
-        render_preview_row(pet, cat, top, &mut buffer[..]);
+        render_preview_row(pet, cat, top, sulking, &mut buffer[..]);
     } else {
         return;
     }
     PREVIEW_DONE.store(request, Ordering::Release);
 }
 
-fn render_preview_row(pet: &Pet, cat: u8, top: u8, pixels: &mut [u8]) {
+fn render_preview_row(pet: &Pet, cat: u8, top: u8, sulking: bool, pixels: &mut [u8]) {
     crate::gfx::fill_pixels(pixels, crate::art::pal::PAPER);
     let mut strip = crate::gfx::Strip {
         pixels,
@@ -200,7 +200,7 @@ fn render_preview_row(pet: &Pet, cat: u8, top: u8, pixels: &mut [u8]) {
         &mut strip,
     );
     gfx.set_clip_rect(0, 0, PREVIEW_WIDTH as i32, PREVIEW_ROWS as i32);
-    crate::ui::render_cat_portrait(&mut gfx, pet, cat, i32::from(top));
+    crate::ui::render_cat_portrait(&mut gfx, pet, cat, i32::from(top), sulking);
 }
 
 pub fn ble_set_cursor(offset: u16) {
@@ -293,12 +293,14 @@ fn value<'a>(values: &'a [&'static str], index: u8) -> &'static str {
 }
 
 /// Write exact schema 2 payload consumed over Wi-Fi and BLE. Return byte count.
+/// `sulk` is how many seconds the cats go on sulking after the phone was put down.
 pub fn write_status(
     pet: &Pet,
     device_id: &str,
     ip: &str,
     timestamp: u32,
     agitated: bool,
+    sulk: u32,
     bytes: &mut [u8],
 ) -> Result<usize, fmt::Error> {
     let mut out = Json::new(bytes);
@@ -311,7 +313,7 @@ pub fn write_status(
     quoted(&mut out, ip)?;
     write!(
         out,
-        ",\"timestamp\":{timestamp},\"selected\":{},\"agitated\":{agitated},\"day\":{},\"streak\":{},\"pending\":{},\"finds\":{},\"cats\":[",
+        ",\"timestamp\":{timestamp},\"selected\":{},\"agitated\":{agitated},\"sulk\":{sulk},\"day\":{},\"streak\":{},\"pending\":{},\"finds\":{},\"cats\":[",
         pet.selected(),
         pet.life().day,
         pet.life().streak,
@@ -504,6 +506,7 @@ mod tests {
             "192.168.1.8",
             1_800_000_000,
             true,
+            90,
             &mut bytes,
         )
         .unwrap();
@@ -512,7 +515,7 @@ mod tests {
             status
                 .starts_with("{\"schema\":2,\"deviceId\":\"0123456789ab\",\"ip\":\"192.168.1.8\"")
         );
-        assert!(status.contains("\"agitated\":true"));
+        assert!(status.contains("\"agitated\":true,\"sulk\":90"));
         assert!(status.contains("\"needsVet\":false"));
 
         let count = write_mqtt(&pet, 1_800_000_000, &mut bytes).unwrap();
@@ -539,7 +542,7 @@ mod tests {
             life.worn = 1 << Outfit::Raincoat as u16 | 1 << Outfit::Bandana as u16 | 1 << Outfit::PartyHat as u16;
         }
         let mut bytes = [0; STATUS_CAPACITY];
-        let count = write_status(&pet, "0123456789ab", "192.168.100.100", u32::MAX, true, &mut bytes).unwrap();
+        let count = write_status(&pet, "0123456789ab", "192.168.100.100", u32::MAX, true, u32::MAX, &mut bytes).unwrap();
         let status = core::str::from_utf8(&bytes[..count]).unwrap();
         assert!(count + 64 < STATUS_CAPACITY, "{count}"); // boards add their number and build
         assert!(status.contains("\"outfits\":[\"bandana\",\"raincoat\",\"party hat\"]"));
@@ -570,11 +573,11 @@ mod tests {
                 crate::gfx::Pen::new(PREVIEW_WIDTH as i32, PREVIEW_WIDTH as i32),
                 &mut strip,
             );
-            crate::ui::render_cat_portrait(&mut gfx, &pet, 0, 0);
+            crate::ui::render_cat_portrait(&mut gfx, &pet, 0, 0, false);
         }
         let mut row = [0; PREVIEW_WIDTH * PREVIEW_ROWS * 2];
         for top in (0..PREVIEW_WIDTH).step_by(PREVIEW_ROWS) {
-            render_preview_row(&pet, 0, top as u8, &mut row);
+            render_preview_row(&pet, 0, top as u8, false, &mut row);
             let start = top * PREVIEW_WIDTH * 2;
             let expected_row = &expected[start..start + row.len()];
             if row != expected_row {

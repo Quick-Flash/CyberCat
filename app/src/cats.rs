@@ -37,6 +37,88 @@ impl FindArt {
     }
 }
 
+/// A portrait kept for the scrapbook. `grown` names the stage a cat had just reached; without it the
+/// picture belongs to that day's birthday or arrival.
+#[derive(Clone)]
+pub struct Snapshot {
+    cat: u32,
+    day: u32,
+    grown: Option<String>,
+    picture: ImageBytes,
+}
+
+/// How long after a party its picture may still be taken: until the app is next open.
+const PARTY_DAYS: u32 = 7;
+
+/// "id-day" or "id-day-stage".
+fn snapshot_name(cat: u32, day: u32, grown: Option<&str>) -> String {
+    grown.map_or_else(|| format!("{cat}-{day}"), |stage| format!("{cat}-{day}-{stage}"))
+}
+
+fn parse_snapshot_name(name: &str) -> Option<(u32, u32, Option<String>)> {
+    let mut parts = name.splitn(3, '-');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next().map(str::to_owned)))
+}
+
+pub fn load_snapshots(dir: &std::path::Path) -> Vec<Snapshot> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let (cat, day, grown) = parse_snapshot_name(path.file_stem()?.to_str()?)?;
+            Some(Snapshot { cat, day, grown, picture: ImageBytes::new(std::fs::read(&path).ok()?) })
+        })
+        .collect()
+}
+
+fn keep(state: &State, id: u32, day: u32, grown: Option<&str>, png: &[u8]) {
+    let Some(dir) = &state.snapshot_dir else { return };
+    let _ = std::fs::create_dir_all(dir);
+    if std::fs::write(dir.join(format!("{}.png", snapshot_name(id, day, grown))), png).is_ok() {
+        state.snapshots.update(|all| all.push(Snapshot { cat: id, day, grown: grown.map(str::to_owned), picture: ImageBytes::new(png.to_vec()) }));
+    }
+}
+
+/// The first portrait after a cat grew up.
+pub fn keep_portrait(state: &State, id: u32, day: u32, stage: &str, png: &[u8]) {
+    keep(state, id, day, Some(stage), png);
+}
+
+/// The current portrait, for a birthday or arrival in the last week that has no picture yet.
+pub fn keep_party_portrait(state: &State, cat: &Cat, id: u32, today: u32) {
+    let Some((day, ..)) = scrapbook(cat, today).into_iter().next().filter(|moment| today - moment.0 < PARTY_DAYS) else { return };
+    if state.snapshots.with_untracked(|all| all.iter().any(|one| one.cat == id && one.day == day && one.grown.is_none())) {
+        return;
+    }
+    if let Some(png) = state.portrait_dir.as_ref().and_then(|dir| std::fs::read(dir.join(format!("{id}.png"))).ok()) {
+        keep(state, id, day, None, &png);
+    }
+}
+
+/// The stage a portrait's key was made with. The key ends stage/coat/body/ears/belly/outfits/face.
+pub fn stage_in_key(key: &str) -> Option<&str> {
+    key.rsplit('/').nth(6).filter(|stage| ["kitten", "young", "adult"].contains(stage))
+}
+
+/// Seconds until the cats forgive, counted on from the last status.
+pub fn sulk_left(status: &Status, age: Duration) -> u32 {
+    status.sulk.saturating_sub(age.as_secs() as u32)
+}
+
+/// How the cats take today's phone use, when they sulk.
+pub fn sulk_line(status: RwSignal<Option<Status>, LocalStorage>, last_update: RwSignal<Option<Instant>, LocalStorage>, now: Instant) -> Option<String> {
+    let age = last_update.get().map_or(Duration::MAX, |at| now.saturating_duration_since(at));
+    status.with(|status| {
+        let status = status.as_ref()?;
+        if status.agitated == Some(true) {
+            return Some("Sulking until you put the phone down".to_owned());
+        }
+        let left = sulk_left(status, age);
+        (left > 0).then(|| format!("Sulking for {}:{:02} more", left / 60, left % 60))
+    })
+}
+
 fn civil(day: u32) -> (i32, u32, u32) {
     let z = day + 719_468;
     let era = z / 146_097;
@@ -200,12 +282,14 @@ fn CatList(tick: RwSignal<Instant, LocalStorage>, tab: RwSignal<u8, LocalStorage
             })
         })
     };
+    let sulking = Memo::new(move |_| sulk_line(status, last_update, tick.get()));
     let title = move || {
         status.with(|s| {
             let Some(s) = s else { return "Cats".to_owned() };
             match s.cats.iter().find(|cat| mood(cat).1) {
                 Some(cat) if mood(cat).0 == "Needs the vet" => format!("{} needs the vet", cat.name),
                 Some(cat) => format!("{} is {}", cat.name, mood(cat).0.to_lowercase()),
+                None if sulking.with(Option::is_some) => "Sulking".to_owned(),
                 None if s.cats.len() == 1 => format!("{} is fine", s.cats[0].name),
                 None => "Everyone is fine".to_owned(),
             }
@@ -218,7 +302,6 @@ fn CatList(tick: RwSignal<Instant, LocalStorage>, tab: RwSignal<u8, LocalStorage
             None => link.get(),
         }
     };
-    let agitated = move || status.with(|s| s.as_ref().and_then(|s| s.agitated).unwrap_or(false));
     let found = move || status.with(|s| s.as_ref().map_or(0, |s| s.finds.count_ones()));
     view! {
         text(class="title") {{title}}
@@ -226,8 +309,8 @@ fn CatList(tick: RwSignal<Instant, LocalStorage>, tab: RwSignal<u8, LocalStorage
         if move ||!message.with(String::is_empty) {
             text(class="message") {{move ||message.get()}}
         }
-        if move ||agitated() {
-            text(class="callout") {"Too much phone: your cat is sulking until you put it down."}
+        if move ||sulking.with(Option::is_some) {
+            text(class="callout") {{move ||format!("Too much phone. {}.", sulking.get().unwrap_or_default())}}
         }
         if move ||!has_status() {
             column(class="card empty") {
@@ -237,7 +320,7 @@ fn CatList(tick: RwSignal<Instant, LocalStorage>, tab: RwSignal<u8, LocalStorage
             }
         }
         for entry in move ||entries(), key=|entry: &(u32,usize)|entry.0 {
-            CatRow(status=status,portraits=state.portraits,index=entry.1,page=page)
+            CatRow(status=status,portraits=state.portraits,index=entry.1,page=page,sulking=sulking)
         }
         if move ||has_status() {
             column(class="card") {
@@ -254,7 +337,7 @@ fn CatList(tick: RwSignal<Instant, LocalStorage>, tab: RwSignal<u8, LocalStorage
 }
 
 #[component]
-fn Portrait(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<HashMap<u32, (String, ImageBytes)>, LocalStorage>, index: usize, small: bool) -> impl IntoView {
+pub fn Portrait(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<HashMap<u32, (String, ImageBytes)>, LocalStorage>, index: usize, small: bool) -> impl IntoView {
     let source = move || {
         let id = status.with(|s| s.as_ref()?.cats.get(index)?.id).unwrap_or(index as u32);
         portraits.with(|images| images.get(&id).map(|(_, image)| image.url()))
@@ -270,20 +353,23 @@ fn Portrait(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<
 }
 
 #[component]
-fn CatRow(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<HashMap<u32, (String, ImageBytes)>, LocalStorage>, index: usize, page: RwSignal<Page, LocalStorage>) -> impl IntoView {
+fn CatRow(status: RwSignal<Option<Status>, LocalStorage>, portraits: RwSignal<HashMap<u32, (String, ImageBytes)>, LocalStorage>, index: usize, page: RwSignal<Page, LocalStorage>, sulking: Memo<Option<String>>) -> impl IntoView {
     let cat = move || status.with(|state| state.as_ref()?.cats.get(index).cloned());
     let need = Memo::new(move |_| cat().map_or(StatKind::Food, |cat| lowest(&cat).0));
     let urgent = move || cat().is_some_and(|cat| mood(&cat).1);
+    let word = move || cat().map_or("", |cat| match mood(&cat).0 {
+        "Happy" if sulking.with(Option::is_some) => "Sulking",
+        word => word,
+    });
     view! {
-        row(class="card cat-row") {
+        row(class="card cat-row",a11y:role=Role::Button,a11y:label=move ||format!("About {}", cat().map(|cat|cat.name).unwrap_or_default()),on:click=move |_|page.set(Page::Cat(index))) {
             Portrait(status=status,portraits=portraits,index=index,small=true)
             column(class="grow cat-row-text") {
                 row(class="toggle-row") {
                     text(class="cat-name grow") {{move ||cat().map(|cat|cat.name).unwrap_or_default()}}
-                    text(class="tag",class:tag-alert=urgent) {{move ||cat().map(|cat|mood(&cat).0).unwrap_or_default()}}
+                    text(class="tag",class:tag-alert=urgent) {{word}}
                 }
                 {move ||{ let kind = need.get(); view! { Meter(status=status,index=index,kind=kind) } }}
-                Button(variant=ButtonVariant::Secondary,on:click=move |_|page.set(Page::Cat(index))) {{move ||format!("About {}", cat().map(|cat|cat.name).unwrap_or_default())}}
             }
         }
     }
@@ -307,7 +393,24 @@ fn OneCat(page: RwSignal<Page, LocalStorage>) -> impl IntoView {
         .unwrap_or_default()
     };
     let birthday = move || cat().and_then(|cat| next_birthday(&cat, today()));
-    let moments = move || cat().map(|cat| scrapbook(&cat, today())).unwrap_or_default();
+    let id = move || cat().and_then(|cat| cat.id).unwrap_or(index as u32);
+    let snapshots = state.snapshots;
+    let moments = move || {
+        let mut moments = cat().map(|cat| scrapbook(&cat, today())).unwrap_or_default();
+        snapshots.with(|all| {
+            for one in all.iter().filter(|one| one.cat == id()) {
+                if let Some(stage) = &one.grown {
+                    moments.push((one.day, if stage == "adult" { "Grew up".to_owned() } else { "Not a kitten any more".to_owned() }, format!("First day as {}", if stage == "adult" { "an adult" } else { "a young cat" })));
+                }
+            }
+        });
+        moments.sort_by_key(|moment| std::cmp::Reverse(moment.0));
+        moments
+    };
+    let picture = move |moment: &(u32, String, String)| {
+        let grown = moment.2.starts_with("First day as");
+        snapshots.with(|all| all.iter().find(|one| one.cat == id() && one.day == moment.0 && one.grown.is_some() == grown).map(|one| one.picture.url()))
+    };
     view! {
         row(class="toggle-row") {
             Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_|page.set(Page::List)) {"‹ Cats"}
@@ -353,13 +456,14 @@ fn OneCat(page: RwSignal<Page, LocalStorage>) -> impl IntoView {
         if move ||!moments().is_empty() {
             text(class="section") {"Scrapbook"}
             column(class="card") {
-                for moment in move ||moments(), key=|moment: &(u32,String,String)|moment.clone() {
+                for moment in move ||moments().into_iter().map(|moment| { let url = picture(&moment); (moment, url) }).collect::<Vec<_>>(), key=|entry: &((u32,String,String),Option<_>)|(entry.0.clone(), entry.1.is_some()) {
                     row(class="moment") {
-                        text(class="moment-date") {{date(moment.0)}}
+                        text(class="moment-date") {{date(moment.0.0)}}
                         column(class="grow") {
-                            text(class="moment-title") {{moment.1}}
-                            text(class="hint") {{moment.2}}
+                            text(class="moment-title") {{moment.0.1}}
+                            text(class="hint") {{moment.0.2}}
                         }
+                        {moment.1.map(|url| zgui::elements::image().class("moment-picture").src(url).alt(Some("Portrait from that day".to_string())).into_view())}
                     }
                 }
             }
@@ -452,14 +556,14 @@ pub fn StreakCard(limits: RwSignal<LimitsState, LocalStorage>) -> impl IntoView 
         }
     }).collect::<Vec<_>>();
     view! {
-        column(class="streak") {
-            text(class="streak-label") {"Good phone days"}
-            text(class="streak-day") {{move ||match streak() { 0 => "Fresh start".to_owned(), day => format!("Day {day}") }}}
-            text(class="streak-label") {{today}}
+        column(class="deck") {
+            text(class="deck-label") {"Good phone days"}
+            text(class="deck-title") {{move ||match streak() { 0 => "Fresh start".to_owned(), day => format!("Day {day}") }}}
+            text(class="deck-label") {{today}}
             row(class="stairs") {{bars}}
             row(class="toggle-row") {
-                text(class="streak-label grow") {"Day 1"}
-                text(class="streak-label") {"Day 14, then 10 a day"}
+                text(class="deck-label grow") {"Day 1"}
+                text(class="deck-label") {"Day 14, then 10 a day"}
             }
         }
     }
@@ -494,6 +598,16 @@ mod tests {
         let book = scrapbook(&cat(20_000, 20_014), 20_000 + 366);
         let titles: Vec<_> = book.iter().map(|moment| moment.1.as_str()).collect();
         assert_eq!(titles, ["1 year old", "Half a year old", "One month old", "Miso came home"]);
+    }
+
+    #[test]
+    fn snapshots_keep_their_cat_day_and_stage() {
+        assert_eq!(parse_snapshot_name(&snapshot_name(7, 20_810, None)), Some((7, 20_810, None)));
+        assert_eq!(parse_snapshot_name(&snapshot_name(7, 20_810, Some("adult"))), Some((7, 20_810, Some("adult".into()))));
+        assert_eq!(parse_snapshot_name("notes"), None);
+        let key = "http://10.0.0.2/0/kitten/Some(\"gray\")/None/None/None/[\"party hat\"]/false";
+        assert_eq!(stage_in_key(key), Some("kitten"));
+        assert_eq!(stage_in_key("other"), None);
     }
 
     #[test]

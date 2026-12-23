@@ -263,6 +263,8 @@ public class CompanionActivity extends ZguiActivity {
 
     @Override protected void onPause() {
         foreground = false;
+        // The widget shows what the app just showed.
+        CareJob.refreshSoon(this);
         super.onPause();
     }
 }

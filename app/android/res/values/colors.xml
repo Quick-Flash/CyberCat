@@ -2,4 +2,8 @@
 <resources>
     <!-- The portrait's paper colour. -->
     <color name="icon_background">#FFFAEE</color>
+    <!-- The app's card, text and muted text colours. -->
+    <color name="widget_background">#FFFFFF</color>
+    <color name="widget_text">#282230</color>
+    <color name="widget_muted">#6A6072</color>
 </resources>

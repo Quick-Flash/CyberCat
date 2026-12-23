@@ -4,6 +4,7 @@ mod design;
 mod scanner;
 mod updates;
 mod cats;
+mod phone_time;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -34,6 +35,9 @@ struct Status {
     /// The paired phone is over an app limit and the cat is sulking.
     #[serde(default)]
     agitated: Option<bool>,
+    /// Seconds the cats go on sulking after the phone was put down.
+    #[serde(default)]
+    sulk: u32,
     /// The board's calendar day, days since 1970. Zero until its clock is set.
     #[serde(default)]
     day: u32,
@@ -108,6 +112,9 @@ struct State {
     care_file: Option<PathBuf>,
     portraits: RwSignal<HashMap<u32, (String, ImageBytes)>, LocalStorage>,
     portrait_dir: Option<PathBuf>,
+    /// Portraits kept for the scrapbook.
+    snapshots: RwSignal<Vec<cats::Snapshot>, LocalStorage>,
+    snapshot_dir: Option<PathBuf>,
     finds: cats::FindArt,
     status_file: Option<PathBuf>,
     update: RwSignal<Option<updates::Update>, LocalStorage>,
@@ -277,9 +284,17 @@ fn refresh(state: State) {
                 // Portraits come over Wi-Fi only; Bluetooth shows the saved ones.
                 for (index, cat) in status.cats.iter().enumerate().filter(|_| !via_ble) {
                     let id = cat.id.unwrap_or(index as u32);
-                    let key = format!("{resolved}/{index}/{}/{:?}/{:?}/{:?}/{:?}/{:?}/{}",
-                        cat.stage, cat.coat, cat.body, cat.ears, cat.belly, cat.outfits, cat.sleeping);
-                    if state.portraits.with(|images| images.get(&id).is_some_and(|(old, _)| old == &key)) {
+                    let sulking = !cat.sleeping && (status.agitated == Some(true) || status.sulk > 0);
+                    let face = if cat.sleeping { "true" } else if sulking { "sulking" } else { "false" };
+                    let key = format!("{resolved}/{index}/{}/{:?}/{:?}/{:?}/{:?}/{:?}/{face}",
+                        cat.stage, cat.coat, cat.body, cat.ears, cat.belly, cat.outfits);
+                    let old_key = state.portraits.with(|images| images.get(&id).map(|(old, _)| old.clone()));
+                    let grew = old_key.as_deref().and_then(cats::stage_in_key).is_some_and(|stage| stage != cat.stage);
+                    let (day, stage) = (status.day, cat.stage.clone());
+                    if old_key.as_ref() == Some(&key) {
+                        if face == "false" {
+                            cats::keep_party_portrait(&state, cat, id, day);
+                        }
                         continue;
                     }
                     let portrait_state = state.clone();
@@ -291,6 +306,9 @@ fn refresh(state: State) {
                             if portrait_state.target.get_untracked() == portrait_target {
                                 if let Some(dir) = &portrait_dir {
                                     save_portrait(dir, id, &key, &png);
+                                }
+                                if grew && day != 0 {
+                                    cats::keep_portrait(&portrait_state, id, day, &stage, &png);
                                 }
                                 portrait_state.portraits.update(|images| {
                                     images.insert(id, (key, ImageBytes::new(png)));
@@ -305,9 +323,7 @@ fn refresh(state: State) {
                         let _ = std::fs::write(path, id);
                     }
                     #[cfg(target_os = "android")]
-                    if state.care_enabled.get_untracked() {
-                        let _ = scanner::configure_care(true, &resolved, id);
-                    }
+                    let _ = scanner::configure_care(state.care_enabled.get_untracked(), &resolved, id);
                     #[cfg(target_os = "android")]
                     if !via_ble && state.ble.get_untracked().is_none() {
                         learn_ble(state.clone(), id.clone());
@@ -659,7 +675,7 @@ fn Companion() -> impl IntoView {
                 // Each page scrolls on its own, so opening one always starts at its top.
                 if move ||tab.get() == 0 { cats::Cats(tick=tick,tab=tab) }
                 else { if move ||tab.get() == 1 {
-                    scroll(class="page") {column(class="screen") {Limits(token=state.token)}}
+                    phone_time::PhoneTime(token=state.token,tick=tick)
                 } else {
                     scroll(class="page") {column(class="screen") {Settings()}}
                 } }
@@ -703,10 +719,12 @@ fn Settings() -> impl IntoView {
     let link = state.link;
     let connect_state = state.clone();
     let ble = state.ble;
+    let details = RwSignal::new_local(false);
     #[cfg(target_os = "android")]
     let android = {
         let ssid = RwSignal::new_local(String::new());
         let password = RwSignal::new_local(String::new());
+        let show_password = RwSignal::new_local(false);
         let wifi_file = state.wifi_file.clone();
         // Fill in the network the phone is on, and the password used for it last time.
         // Rechecked while Settings is open, so it fills in right after location is allowed.
@@ -733,9 +751,15 @@ fn Settings() -> impl IntoView {
         let install_state = state.clone();
         let update = state.update;
         let busy = state.update_busy;
+        // Already paired: the setup form is one tap away instead of filling the page.
+        let setting_up = RwSignal::new_local(state.device_id.with_untracked(Option::is_none));
         view! {
             column(class="card") {
-                text(class="section") {"Set up a CyberCat"}
+                row(class="toggle-row") {
+                    text(class="section grow") {"Set up a CyberCat"}
+                    Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_|setting_up.update(|open| *open = !*open)) {{move ||if setting_up.get() {"Close"} else {"Open"}}}
+                }
+                if move ||setting_up.get() {
                 text(class="hint") {"On CyberCat open Setup → Set up Wi‑Fi, then tap Set up CyberCat. Your phone sends it this Wi‑Fi and pairs over Bluetooth."}
                 column(class="field") {
                     text(class="field-label") {"Home Wi‑Fi"}
@@ -743,9 +767,12 @@ fn Settings() -> impl IntoView {
                 }
                 column(class="field") {
                     text(class="field-label") {"Password"}
-                    Input(value=password,label="Home Wi‑Fi password",placeholder="Password")
+                    row(class="button-row") {
+                        Input(value=password,label="Home Wi‑Fi password",placeholder="Password",secure=Signal::derive_local(move ||!show_password.get()))
+                        Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_|show_password.update(|show| *show = !*show)) {{move ||if show_password.get() {"Hide"} else {"Show"}}}
+                    }
                 }
-                Button(on:click=move |_| {
+                Button(on:click={let wifi_file = wifi_file.clone(); move |_| {
                     let name = ssid.get_untracked().trim().to_owned();
                     let secret = password.get_untracked();
                     if name.is_empty() {
@@ -755,7 +782,8 @@ fn Settings() -> impl IntoView {
                     } else {
                         save_wifi(wifi_file.as_deref(), &name, &secret);
                     }
-                }) {"Set up CyberCat"}
+                }}) {"Set up CyberCat"}
+                }
             }
             column(class="card") {
                 row(class="toggle-row") {
@@ -794,16 +822,26 @@ fn Settings() -> impl IntoView {
         if move ||!message.with(String::is_empty) {
             text(class="message") {{move ||message.get()}}
         }
-        column(class="card") {
-            text(class="section") {"Connection"}
-            text(class="hint") {{move ||link.get()}}
-            text(class="hint") {{move ||if ble.with(Option::is_some) {"Bluetooth: paired"} else {"Bluetooth: not set up"}}}
-            row(class="button-row") {
-                Input(value=state.address,label="CyberCat address",placeholder="192.168.1.50")
-                Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_|connect(connect_state.clone())) {"Connect"}
-            }
+        column(class="deck") {
+            text(class="deck-title") {{move ||link.get()}}
+            text(class="deck-label") {{move ||if ble.with(Option::is_some) {"Bluetooth is paired, for when Wi‑Fi is out of reach"} else {"Bluetooth is not set up"}}}
         }
         {android}
+        column(class="card") {
+            row(class="toggle-row") {
+                column(class="grow") {
+                    text(class="section") {"Connection details"}
+                    text(class="hint") {"CyberCat's address on your Wi‑Fi"}
+                }
+                Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_|details.update(|open| *open = !*open)) {{move ||if details.get() {"Close"} else {"Open"}}}
+            }
+            if move ||details.get() {
+                row(class="button-row") {
+                    Input(value=state.address,label="CyberCat address",placeholder="192.168.1.50")
+                    Button(variant=ButtonVariant::Secondary,class="fit",on:click={let connect_state = connect_state.clone(); move |_|connect(connect_state.clone())}) {"Connect"}
+                }
+            }
+        }
     }
 }
 
@@ -842,6 +880,14 @@ struct LimitsState {
     /// Milliseconds over any limit today; a minute makes it a bad day.
     #[serde(default, rename = "overMs")]
     over_ms: u64,
+    /// Bedtime hours are on and it is now one of them.
+    #[serde(default, rename = "bedNow")]
+    bed_now: bool,
+    /// Finished days, oldest first.
+    #[serde(default)]
+    history: Vec<PastDay>,
+    #[serde(default)]
+    today: u32,
     error: Option<String>,
 }
 
@@ -864,6 +910,18 @@ struct LimitApp {
 
 #[derive(Clone, Deserialize)]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+struct PastDay {
+    /// Days since 1970 on the phone's calendar.
+    day: u32,
+    /// Every limit was kept; none when there were no limits.
+    #[serde(default)]
+    good: Option<bool>,
+    /// Minutes in each tracked app.
+    apps: HashMap<String, u32>,
+}
+
+#[derive(Clone, Deserialize)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 struct Launchable {
     package: String,
     label: String,
@@ -879,250 +937,6 @@ fn limits_command(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal
             None => limits.set(next),
         },
         Err(error) => message.set(error),
-    }
-}
-
-#[cfg(target_os = "android")]
-#[component]
-fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
-    let message = use_local_context::<State>().expect("app state").message;
-    let limits = RwSignal::new_local(LimitsState::default());
-    limits_command(limits, message, serde_json::json!({"op": "get"}));
-    // Picks up Usage Access granted in Android settings and today's minutes.
-    let timer = set_interval(Duration::from_secs(3), move || limits_command(limits, message, serde_json::json!({"op": "get"})));
-    on_cleanup_local(move || drop(timer));
-    // Some(true) while picking a good app, Some(false) while picking a limit.
-    let picking = RwSignal::new_local(None::<bool>);
-    let choices = RwSignal::new_local(Vec::<Launchable>::new());
-    let filter = RwSignal::new_local(String::new());
-    let open_picker = move |goal: bool| {
-        match scanner::limits(r#"{"op":"apps"}"#).and_then(|json| serde_json::from_str::<Vec<Launchable>>(&json).map_err(|error| error.to_string())) {
-            Ok(apps) => {
-                choices.set(apps);
-                filter.set(String::new());
-                picking.set(Some(goal));
-            }
-            Err(error) => message.set(error),
-        }
-    };
-    let shown = move || {
-        let filter = filter.get().to_lowercase();
-        let limited = limits.with(|l| l.apps.iter().map(|app| app.package.clone()).collect::<Vec<_>>());
-        choices.with(|apps| {
-            apps.iter()
-                .filter(|app| !limited.contains(&app.package) && app.label.to_lowercase().contains(&filter))
-                .take(30)
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-    };
-    let rows = move |goal: bool| {
-        limits.with(|l| {
-            l.apps.iter().filter(|app| app.goal == goal).map(|app| (app.package.clone(), app.label.clone(), app.session, app.daily, app.goal)).collect::<Vec<_>>()
-        })
-    };
-    let has_goals = move || limits.with(|l| l.apps.iter().any(|app| app.goal));
-    let has_limits = move || limits.with(|l| l.apps.iter().any(|app| !app.goal));
-    view! {
-        text(class="title") {"Phone time"}
-        cats::StreakCard(limits=limits)
-        text(class="connection") {"Over a limit, or in a limited app at bedtime, and every cat sulks: each minute costs love, food, and play, and they won't be petted, chase toys, or play games. Afterwards they keep sulking for half as long, up to 15 minutes. Time in a good app, like reading or learning, wears that down and makes them happier."}
-        if move ||token.with(Option::is_none) {
-            text(class="callout") {"Your cat can't hear about apps yet. Set it up once from Setup → Set up a CyberCat."}
-        }
-        if move ||!message.with(String::is_empty) {
-            text(class="message") {{move ||message.get()}}
-        }
-        column(class="card") {
-            if move ||!limits.with(|l| l.access) {
-                text(class="hint") {"CyberCat needs Usage Access to see which app is open. Nothing leaves your phone."}
-                Button(on:click=move |_| limits_command(limits, message, serde_json::json!({"op": "access"}))) {"Allow usage access"}
-            } else {
-                row(class="toggle-row") {
-                    text(class="section grow") {"App tracking"}
-                    Switch(a11y:label="App tracking",checked=Binding::controlled(Signal::derive_local(move ||limits.with(|l| l.enabled)), move |on: bool| {
-                        limits_command(limits, message, serde_json::json!({"op": "enable", "on": on}));
-                    }))
-                }
-                text(class="hint") {{move ||if limits.with(|l| l.enabled) {
-                    "On: limits and good apps count, checked only while the screen is on."
-                } else {
-                    "Off: nothing is tracked, and your cat ignores phone use."
-                }}}
-            }
-        }
-        BedtimeCard(limits=limits,message=message)
-        text(class="section") {"Limits"}
-        if move ||!has_limits() {
-            text(class="hint") {"No limits yet."}
-        }
-        for row in move ||rows(false), key=|row: &(String, String, u32, u32, bool)|row.clone() {
-            LimitRow(limits=limits,message=message,package=row.0,label=row.1,session=row.2,daily=row.3,goal=row.4)
-        }
-        text(class="section") {"Good apps"}
-        if move ||!has_goals() {
-            text(class="hint") {"No good apps yet. Pick one you want to use more, and a daily goal."}
-        }
-        for row in move ||rows(true), key=|row: &(String, String, u32, u32, bool)|row.clone() {
-            LimitRow(limits=limits,message=message,package=row.0,label=row.1,session=row.2,daily=row.3,goal=row.4)
-        }
-        if move ||picking.get().is_none() {
-            row(class="button-row") {
-                Button(variant=ButtonVariant::Secondary,on:click=move |_|open_picker(false)) {"Add a limit"}
-                Button(variant=ButtonVariant::Secondary,on:click=move |_|open_picker(true)) {"Add a good app"}
-            }
-        } else {
-            column(class="card") {
-                row(class="toggle-row") {
-                    text(class="section grow") {{move ||if picking.get() == Some(true) {"Add a good app"} else {"Add a limit"}}}
-                    Button(variant=ButtonVariant::Ghost,class="fit",on:click=move |_|picking.set(None)) {"Done"}
-                }
-                Input(value=filter,label="Search apps",placeholder="Search apps")
-                for app in move ||shown(), key=|app: &Launchable|app.package.clone() {
-                    Button(variant=ButtonVariant::Ghost,class="app-choice",on:click={
-                        let package = app.package.clone();
-                        move |_| {
-                            let command = if picking.get_untracked() == Some(true) {
-                                serde_json::json!({"op": "goal", "package": package, "daily": 20})
-                            } else {
-                                serde_json::json!({"op": "set", "package": package, "session": 20, "daily": 60})
-                            };
-                            limits_command(limits, message, command);
-                            picking.set(None);
-                        }
-                    }) {{app.label.clone()}}
-                }
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "android")]
-#[component]
-fn BedtimeCard(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<String, LocalStorage>) -> impl IntoView {
-    let start_text = RwSignal::new_local(String::new());
-    let end_text = RwSignal::new_local(String::new());
-    let send = move |on: bool| {
-        // An empty field keeps the saved hour.
-        let (saved_start, saved_end) = limits.with_untracked(|l| (l.bed_start, l.bed_end));
-        let hour = |text: String, saved: u32| if text.trim().is_empty() { Some(saved) } else { text.trim().parse::<u32>().ok().filter(|hour| *hour < 24) };
-        match (hour(start_text.get_untracked(), saved_start), hour(end_text.get_untracked(), saved_end)) {
-            (Some(start), Some(end)) => {
-                message.set(String::new());
-                limits_command(limits, message, serde_json::json!({"op": "bedtime", "on": on, "start": start, "end": end}));
-            }
-            _ => message.set("Enter bedtime hours from 0 to 23".into()),
-        }
-    };
-    view! {
-        column(class="card") {
-            row(class="toggle-row") {
-                text(class="section grow") {"Bedtime"}
-                Switch(a11y:label="Bedtime",checked=Binding::controlled(Signal::derive_local(move ||limits.with(|l| l.bedtime)), move |on: bool| send(on)))
-            }
-            text(class="hint") {{move ||{
-                let (start, end) = limits.with(|l| (l.bed_start, l.bed_end));
-                if limits.with(|l| l.bedtime) {
-                    format!("On: from {start}:00 to {end}:00 any limited app counts as over its limit: reminders every minute, and your cat sulks.")
-                } else {
-                    format!("Off. When on, from {start}:00 to {end}:00 any limited app counts as over its limit.")
-                }
-            }}}
-            row(class="button-row") {
-                column(class="field") {
-                    text(class="field-label") {"From (hour)"}
-                    Input(value=start_text,label="Bedtime starts",placeholder="22")
-                }
-                column(class="field") {
-                    text(class="field-label") {"Until (hour)"}
-                    Input(value=end_text,label="Bedtime ends",placeholder="7")
-                }
-            }
-            row(class="button-row") {
-                Button(on:click=move |_| send(limits.with_untracked(|l| l.bedtime))) {"Save hours"}
-            }
-        }
-    }
-}
-
-#[cfg(not(target_os = "android"))]
-#[component]
-fn Limits(token: RwSignal<Option<String>, LocalStorage>) -> impl IntoView {
-    let _ = token;
-    view! { text(class="hint") {"App limits run on Android."} }
-}
-
-#[cfg(target_os = "android")]
-#[component]
-fn LimitRow(
-    limits: RwSignal<LimitsState, LocalStorage>,
-    message: RwSignal<String, LocalStorage>,
-    package: String,
-    label: String,
-    session: u32,
-    daily: u32,
-    goal: bool,
-) -> impl IntoView {
-    let session_text = RwSignal::new_local(session.to_string());
-    let daily_text = RwSignal::new_local(daily.to_string());
-    let used_package = package.clone();
-    let state = Memo::new(move |_| limits.with(|l| l.apps.iter().find(|app| app.package == used_package).map_or((0, false), |app| (app.used, app.met))));
-    let used = move || state.get().0;
-    let save_package = package.clone();
-    let remove_package = package;
-    view! {
-        column(class="card") {
-            row(class="toggle-row") {
-                text(class="section grow") {{label}}
-                text(class="hint") {{move ||if !goal {
-                    format!("{} min today", used())
-                } else if state.get().1 {
-                    "Goal met today".to_string()
-                } else {
-                    format!("{} of {} min today", used().min(daily), daily)
-                }}}
-            }
-            if move ||goal {
-                column(class="field") {
-                    text(class="field-label") {"Daily goal (min)"}
-                    Input(value=daily_text,label="Minutes per day",placeholder="20")
-                }
-            } else {
-            row(class="button-row") {
-                column(class="field") {
-                    text(class="field-label") {"Per session (min)"}
-                    Input(value=session_text,label="Minutes per session",placeholder="20")
-                }
-                column(class="field") {
-                    text(class="field-label") {"Per day (min)"}
-                    Input(value=daily_text,label="Minutes per day",placeholder="60")
-                }
-            }
-            }
-            row(class="button-row") {
-                Button(variant=ButtonVariant::Secondary,on:click=move |_| limits_command(limits, message, serde_json::json!({"op": "remove", "package": remove_package}))) {"Remove"}
-                Button(on:click=move |_| {
-                    let parse = |text: String| text.trim().parse::<u32>().ok().filter(|minutes| (1..=1440).contains(minutes));
-                    if goal {
-                        match parse(daily_text.get_untracked()) {
-                            Some(daily) => {
-                                message.set(String::new());
-                                limits_command(limits, message, serde_json::json!({"op": "goal", "package": save_package, "daily": daily}));
-                            }
-                            None => message.set("Enter 1–1440 minutes for the daily goal".into()),
-                        }
-                        return;
-                    }
-                    match (parse(session_text.get_untracked()), parse(daily_text.get_untracked())) {
-                        (Some(session), Some(daily)) => {
-                            message.set(String::new());
-                            limits_command(limits, message, serde_json::json!({"op": "set", "package": save_package, "session": session, "daily": daily}));
-                        }
-                        _ => message.set("Enter 1–1440 minutes for each limit".into()),
-                    }
-                }) {"Save"}
-            }
-        }
     }
 }
 
@@ -1269,6 +1083,10 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
     let portrait_dir = android_app
         .internal_data_path()
         .map(|dir| dir.join("portraits"));
+    let snapshot_dir = android_app
+        .internal_data_path()
+        .map(|dir| dir.join("scrapbook"));
+    let snapshots = snapshot_dir.as_deref().map(cats::load_snapshots).unwrap_or_default();
     // Last good status, so the cats show at launch before the board answers.
     let status_file = android_app
         .internal_data_path()
@@ -1304,6 +1122,8 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
                 portraits: RwSignal::new_local(portraits.clone()),
                 finds: cats::FindArt::load(),
                 portrait_dir: portrait_dir.clone(),
+                snapshots: RwSignal::new_local(snapshots.clone()),
+                snapshot_dir: snapshot_dir.clone(),
                 status: RwSignal::new_local(cached_status.clone()),
                 status_file: status_file.clone(),
                 token: RwSignal::new_local(token.clone()),

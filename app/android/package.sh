@@ -34,7 +34,8 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/lib/$abi" "$work/dex"
 zgui_dex="$(cargo metadata --format-version 1 | python3 -c 'import json,os,sys; m=json.load(sys.stdin); print(next(os.path.join(os.path.dirname(p["manifest_path"]), "android", "zgui.dex") for p in m["packages"] if p["name"] == "zgui-platform-winit"))')"
 mkdir -p "$work/java"
-javac --release 11 -cp "$android_jar" -sourcepath "$(dirname "$zgui_dex")" -d "$work/java" android/src/*.java
+"$build_tools/aapt" package -f -m -J "$work" -M android/AndroidManifest.xml -S android/res -I "$android_jar"
+javac --release 11 -cp "$android_jar" -sourcepath "$(dirname "$zgui_dex")" -d "$work/java" android/src/*.java "$work/dev/cybercat/companion/R.java"
 jar cf "$work/scanner.jar" -C "$work/java" dev/cybercat
 "$build_tools/d8" --lib "$android_jar" --min-api 26 --output "$work/dex" "$zgui_dex" "$work/scanner.jar"
 cp "$target_dir/$triple/$profile/libcybercat_companion.so" "$work/lib/$abi/"
