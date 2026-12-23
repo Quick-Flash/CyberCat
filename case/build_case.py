@@ -11,6 +11,8 @@ Parts:
   body      - cat-shaped shell with ears, printed face down
   back      - back plate with PCB clamping posts, printed outer face down
   tail      - tail-shaped stand, screwed to the back plate, printed on its side
+  pen_tube  - tube holding the touch stylus, closed at the bottom, screwed to the
+              back plate right beside the tail (2x M2x5 from inside), printed flat side down
   fit_test  - first 7 mm of the body: print this first to check the window
 """
 import math
@@ -75,6 +77,13 @@ PILOT_D = 1.9            # M2 self-tapping screws
 CLEAR_D = 2.4
 TAIL_T = 8.0             # tail thickness
 TAIL_REACH = 62.0        # tail foot distance from the front edge, along the desk
+PEN_BORE = 6.0           # tube inner diameter
+PEN_Y = (-36.0, 14.0)    # tube extent along the back; the bottom end is closed
+PEN_WALL = 1.4
+PEN_BASE = 2.0           # extra material under the tube for the screws
+PEN_GAP = 0.4            # gap between tube and tail
+PEN_RI = PEN_BORE / 2
+PEN_X = TAIL_T / 2 + PEN_GAP + PEN_RI + PEN_WALL   # tube axis, hugging the tail
 
 SEG = 64
 
@@ -217,6 +226,8 @@ def build_back():
         cuts.append(cyl(1.0, D - PLATE - 1, D + 1, x, y))
     for y in tail_screw_ys():
         cuts.append(cyl(CLEAR_D / 2, D - PLATE - 1, D + 1, 0, y))
+    for y in pen_screw_ys():
+        cuts.append(cyl(CLEAR_D / 2, D - PLATE - 1, D + 1, PEN_X, y))
     # USB opening continues through the plate edge
     usb_z = PCB_BACK + 1.7
     slot = rrect(USB_W, USB_H, USB_H / 2 - 0.01)
@@ -273,6 +284,27 @@ def build_tail():
     return desk_cut(tail)
 
 
+def pen_screw_ys():
+    y0, y1 = PEN_Y
+    return [y0 + 8, y1 - 8]
+
+
+def build_pen_tube():
+    ro = PEN_RI + PEN_WALL
+    zc = D + PEN_BASE + PEN_WALL + PEN_RI      # stylus axis
+    y0, y1 = PEN_Y
+
+    def along_y(r, ya, yb):
+        return Manifold.cylinder(yb - ya, r, r, SEG).rotate((-90, 0, 0)).translate((PEN_X, ya, zc))
+
+    tube = along_y(ro, y0, y1) + Manifold.cube((2 * ro, y1 - y0, zc - D)).translate((PEN_X - ro, y0, D))  # flat foot
+    floor = 1.5   # closed bottom end
+    cuts = [along_y(PEN_RI, y0 + floor, y1 + 1)]
+    cuts += [cyl(PILOT_D / 2, D - 0.1, zc - PEN_RI - 0.5, PEN_X, y) for y in pen_screw_ys()]
+    tube = tube - Manifold.batch_boolean(cuts, _union())
+    return desk_cut(tube)
+
+
 def to_trimesh(m):
     import trimesh
     mesh = m.to_mesh64()
@@ -292,13 +324,14 @@ def lay_flat(m, normal_down):
 def main():
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stl", *([] if BOARD == "cyd24" else [BOARD]))
     os.makedirs(out, exist_ok=True)
-    body, back, tail = build_body(), build_back(), build_tail()
+    body, back, tail, pen = build_body(), build_back(), build_tail(), build_pen_tube()
     fit = body.trim_by_plane((0, 0, -1), -(FRONT + LCD_STACK + 0.6))
 
     parts = {
         "digicat_body": lay_flat(body, [0, 0, -1]),       # front face on the bed
         "digicat_back": lay_flat(back, [0, 0, 1]),        # outer face on the bed
         "digicat_tail": lay_flat(tail, [1, 0, 0]),        # on its side
+        "digicat_pen_tube": lay_flat(pen, [0, 0, -1]),    # plate side on the bed
         "digicat_fit_test": lay_flat(fit, [0, 0, -1]),
     }
     for name, tm in parts.items():
