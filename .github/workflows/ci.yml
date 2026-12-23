@@ -19,6 +19,8 @@ jobs:
             app
             firmware/rust
       - name: Rust firmware toolchain
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # espup asks the GitHub API, which limits anonymous calls
         run: |
           cargo install espup --locked
           cargo install espflash --version 4.7.0 --locked
@@ -78,6 +80,8 @@ jobs:
           mkdir -p dist
           cp app/build/cybercat-companion.apk dist/cybercat.apk
       - name: Rust firmware toolchain
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # espup asks the GitHub API, which limits anonymous calls
         run: |
           cargo install espup --locked
           cargo install espflash --version 4.7.0 --locked
