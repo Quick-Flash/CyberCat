@@ -187,9 +187,13 @@ pub fn process(request: &[u8], response: &mut [u8; 512], _clock: u32) -> usize {
                         let token_ok = companion::token_matches(&value[colon + 1..]);
                         // A finished phone day: "d<day>,<0 or 1>,<UTC offset>:<token>".
                         if value[0] == b'd' {
-                            let mut parts = core::str::from_utf8(&value[1..colon]).unwrap_or("").split(',');
-                            let mut number = || parts.next().and_then(|part| part.parse::<i32>().ok());
-                            if let (Some(day), Some(kept), Some(offset)) = (number(), number(), number())
+                            let mut parts = core::str::from_utf8(&value[1..colon])
+                                .unwrap_or("")
+                                .split(',');
+                            let mut number =
+                                || parts.next().and_then(|part| part.parse::<i32>().ok());
+                            if let (Some(day), Some(kept), Some(offset)) =
+                                (number(), number(), number())
                                 && token_ok
                             {
                                 companion::set_utc_offset(offset);

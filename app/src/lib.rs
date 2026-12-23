@@ -1,10 +1,16 @@
+// Off Android there is no board, storage, or updater to call. The Android build reports dead code.
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+// `if move || shown()` in view! must be written as a closure.
+#![allow(clippy::redundant_closure)]
 #[allow(dead_code)] // generated: every theme colour, used or not
+#[rustfmt::skip] // generated
 mod design;
-#[cfg(target_os = "android")]
-mod scanner;
-mod updates;
 mod cats;
 mod phone_time;
+#[cfg(target_os = "android")]
+mod scanner;
+mod shop;
+mod updates;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -13,10 +19,11 @@ use std::{
     time::{Duration, Instant},
 };
 use zgui::prelude::*;
-use zgui_ui::prelude::Binding;
-use zgui_ui::{ButtonProps, ButtonVariant, InputProps, SwitchProps};
-use zgui_ui_tokens::{Theme, ThemeProviderProps};
 use zgui_image::ImageBytes;
+use zgui_ui::{ButtonProps, ButtonVariant, InputProps};
+#[cfg(target_os = "android")]
+use zgui_ui::{SwitchProps, prelude::Binding};
+use zgui_ui_tokens::{Theme, ThemeProviderProps};
 
 // Payload version this app understands. Boards that send less are too old for full display.
 const PAYLOAD_SCHEMA: u32 = 2;
@@ -49,6 +56,18 @@ struct Status {
     /// Bit per box find.
     #[serde(default)]
     finds: u32,
+    /// Missing from boards older than the shop page.
+    #[serde(default)]
+    coins: Option<u32>,
+    /// Bit per toy and per outfit the shop sold.
+    #[serde(default)]
+    toys: u32,
+    #[serde(default)]
+    clothes: u32,
+    #[serde(default)]
+    shelf: bool,
+    #[serde(default, rename = "spareRoom")]
+    spare_room: bool,
     cats: Vec<Cat>,
 }
 
@@ -56,6 +75,9 @@ struct Status {
 #[serde(rename_all = "camelCase")]
 struct Cat {
     id: Option<u32>,
+    /// Bit per piece of furniture bought for this cat's room.
+    #[serde(default)]
+    decor: u32,
     name: String,
     stage: String,
     coat: Option<String>,
@@ -115,7 +137,8 @@ struct State {
     /// Portraits kept for the scrapbook.
     snapshots: RwSignal<Vec<cats::Snapshot>, LocalStorage>,
     snapshot_dir: Option<PathBuf>,
-    finds: cats::FindArt,
+    finds: cats::Art,
+    shop: cats::Art,
     status_file: Option<PathBuf>,
     update: RwSignal<Option<updates::Update>, LocalStorage>,
     #[cfg(target_os = "android")]
@@ -165,9 +188,16 @@ fn fetch_portrait(address: &str, index: usize) -> Result<Vec<u8>, String> {
         .timeout_global(Some(Duration::from_secs(20)))
         .build()
         .new_agent();
-    let raw = agent.get(url).call().map_err(|error| error.to_string())?
-        .into_body().read_to_vec().map_err(|error| error.to_string())?;
-    if raw.len() != SIDE * SIDE * 2 { return Err("Invalid cat portrait".into()); }
+    let raw = agent
+        .get(url)
+        .call()
+        .map_err(|error| error.to_string())?
+        .into_body()
+        .read_to_vec()
+        .map_err(|error| error.to_string())?;
+    if raw.len() != SIDE * SIDE * 2 {
+        return Err("Invalid cat portrait".into());
+    }
     let mut image = image::RgbImage::new((SIDE * SCALE) as u32, (SIDE * SCALE) as u32);
     for y in 0..SIDE {
         for x in 0..SIDE {
@@ -178,13 +208,16 @@ fn fetch_portrait(address: &str, index: usize) -> Result<Vec<u8>, String> {
                 (((pixel >> 5) & 63) * 255 / 63) as u8,
                 ((pixel & 31) * 255 / 31) as u8,
             ]);
-            for dy in 0..SCALE { for dx in 0..SCALE {
-                image.put_pixel((x * SCALE + dx) as u32, (y * SCALE + dy) as u32, color);
-            }}
+            for dy in 0..SCALE {
+                for dx in 0..SCALE {
+                    image.put_pixel((x * SCALE + dx) as u32, (y * SCALE + dy) as u32, color);
+                }
+            }
         }
     }
     let mut png = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(image).write_to(&mut png, image::ImageFormat::Png)
+    image::DynamicImage::ImageRgb8(image)
+        .write_to(&mut png, image::ImageFormat::Png)
         .map_err(|error| error.to_string())?;
     Ok(png.into_inner())
 }
@@ -198,17 +231,27 @@ fn save_portrait(dir: &std::path::Path, id: u32, key: &str, png: &[u8]) {
 
 fn load_portraits(dir: &std::path::Path) -> HashMap<u32, (String, ImageBytes)> {
     let mut images = HashMap::new();
-    let Ok(entries) = std::fs::read_dir(dir) else { return images };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return images;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("png") {
             continue;
         }
-        let Some(id) = path.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u32>().ok()) else {
+        let Some(id) = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.parse::<u32>().ok())
+        else {
             continue;
         };
-        let Ok(key) = std::fs::read_to_string(path.with_extension("key")) else { continue };
-        let Ok(png) = std::fs::read(&path) else { continue };
+        let Ok(key) = std::fs::read_to_string(path.with_extension("key")) else {
+            continue;
+        };
+        let Ok(png) = std::fs::read(&path) else {
+            continue;
+        };
         images.insert(id, (key, ImageBytes::new(png)));
     }
     images
@@ -247,20 +290,27 @@ fn refresh(state: State) {
     zgui::reactive::spawn_detached(async move {
         let response = blocking(move || {
             // Wi-Fi first, then the board's mDNS name, then Bluetooth.
-            let wifi = fetch(requested.clone()).map(|status| (status, requested.clone())).or_else(|error| {
-                let Some(id) = expected_id.as_deref() else {
-                    return Err(error);
-                };
-                let host = format!("cybercat-{id}.local");
-                fetch(host.clone()).map(|status| (status, host))
-            });
+            let wifi = fetch(requested.clone())
+                .map(|status| (status, requested.clone()))
+                .or_else(|error| {
+                    let Some(id) = expected_id.as_deref() else {
+                        return Err(error);
+                    };
+                    let host = format!("cybercat-{id}.local");
+                    fetch(host.clone()).map(|status| (status, host))
+                });
             let (status, resolved, via_ble) = match wifi {
                 Ok((status, resolved)) => (status, resolved, false),
                 #[cfg(target_os = "android")]
                 Err(_) if ble.is_some() => {
                     let json = scanner::ble_read(ble.as_deref().unwrap_or_default())?;
-                    let status: Status = serde_json::from_str(&json).map_err(|error| error.to_string())?;
-                    let resolved = status.ip.clone().filter(|ip| !ip.is_empty()).unwrap_or(requested);
+                    let status: Status =
+                        serde_json::from_str(&json).map_err(|error| error.to_string())?;
+                    let resolved = status
+                        .ip
+                        .clone()
+                        .filter(|ip| !ip.is_empty())
+                        .unwrap_or(requested);
                     (status, resolved, true)
                 }
                 Err(error) => return Err(error),
@@ -284,12 +334,26 @@ fn refresh(state: State) {
                 // Portraits come over Wi-Fi only; Bluetooth shows the saved ones.
                 for (index, cat) in status.cats.iter().enumerate().filter(|_| !via_ble) {
                     let id = cat.id.unwrap_or(index as u32);
-                    let sulking = !cat.sleeping && (status.agitated == Some(true) || status.sulk > 0);
-                    let face = if cat.sleeping { "true" } else if sulking { "sulking" } else { "false" };
-                    let key = format!("{resolved}/{index}/{}/{:?}/{:?}/{:?}/{:?}/{:?}/{face}",
-                        cat.stage, cat.coat, cat.body, cat.ears, cat.belly, cat.outfits);
-                    let old_key = state.portraits.with(|images| images.get(&id).map(|(old, _)| old.clone()));
-                    let grew = old_key.as_deref().and_then(cats::stage_in_key).is_some_and(|stage| stage != cat.stage);
+                    let sulking =
+                        !cat.sleeping && (status.agitated == Some(true) || status.sulk > 0);
+                    let face = if cat.sleeping {
+                        "true"
+                    } else if sulking {
+                        "sulking"
+                    } else {
+                        "false"
+                    };
+                    let key = format!(
+                        "{resolved}/{index}/{}/{:?}/{:?}/{:?}/{:?}/{:?}/{face}",
+                        cat.stage, cat.coat, cat.body, cat.ears, cat.belly, cat.outfits
+                    );
+                    let old_key = state
+                        .portraits
+                        .with(|images| images.get(&id).map(|(old, _)| old.clone()));
+                    let grew = old_key
+                        .as_deref()
+                        .and_then(cats::stage_in_key)
+                        .is_some_and(|stage| stage != cat.stage);
                     let (day, stage) = (status.day, cat.stage.clone());
                     if old_key.as_ref() == Some(&key) {
                         if face == "false" {
@@ -302,18 +366,19 @@ fn refresh(state: State) {
                     let portrait_target = resolved.clone();
                     let portrait_dir = state.portrait_dir.clone();
                     zgui::reactive::spawn_detached(async move {
-                        if let Ok(png) = blocking(move || fetch_portrait(&portrait_address, index)).await {
-                            if portrait_state.target.get_untracked() == portrait_target {
-                                if let Some(dir) = &portrait_dir {
-                                    save_portrait(dir, id, &key, &png);
-                                }
-                                if grew && day != 0 {
-                                    cats::keep_portrait(&portrait_state, id, day, &stage, &png);
-                                }
-                                portrait_state.portraits.update(|images| {
-                                    images.insert(id, (key, ImageBytes::new(png)));
-                                });
+                        if let Ok(png) =
+                            blocking(move || fetch_portrait(&portrait_address, index)).await
+                            && portrait_state.target.get_untracked() == portrait_target
+                        {
+                            if let Some(dir) = &portrait_dir {
+                                save_portrait(dir, id, &key, &png);
                             }
+                            if grew && day != 0 {
+                                cats::keep_portrait(&portrait_state, id, day, &stage, &png);
+                            }
+                            portrait_state.portraits.update(|images| {
+                                images.insert(id, (key, ImageBytes::new(png)));
+                            });
                         }
                     });
                 }
@@ -323,7 +388,8 @@ fn refresh(state: State) {
                         let _ = std::fs::write(path, id);
                     }
                     #[cfg(target_os = "android")]
-                    let _ = scanner::configure_care(state.care_enabled.get_untracked(), &resolved, id);
+                    let _ =
+                        scanner::configure_care(state.care_enabled.get_untracked(), &resolved, id);
                     #[cfg(target_os = "android")]
                     if !via_ble && state.ble.get_untracked().is_none() {
                         learn_ble(state.clone(), id.clone());
@@ -338,7 +404,8 @@ fn refresh(state: State) {
                 state.target.set(resolved.clone());
                 state.address.set(resolved.clone());
                 #[cfg(target_os = "android")]
-                if let (Some(path), Ok(json)) = (&state.status_file, serde_json::to_string(&status)) {
+                if let (Some(path), Ok(json)) = (&state.status_file, serde_json::to_string(&status))
+                {
                     let _ = std::fs::write(path, json);
                 }
                 let old_firmware = status.schema.unwrap_or(0) < PAYLOAD_SCHEMA;
@@ -347,7 +414,14 @@ fn refresh(state: State) {
                 if old_firmware {
                     state.message.set("CyberCat firmware is older than this app. Update the board to see every stat.".into());
                 }
-                state.link.set(if via_ble { "Connected over Bluetooth" } else { "Connected over Wi‑Fi" }.into());
+                state.link.set(
+                    if via_ble {
+                        "Connected over Bluetooth"
+                    } else {
+                        "Connected over Wi‑Fi"
+                    }
+                    .into(),
+                );
                 if let Some(path) = &state.address_file
                     && std::fs::read_to_string(path).ok().as_deref() != Some(&resolved)
                     && std::fs::write(path, &resolved).is_err()
@@ -404,7 +478,9 @@ fn finish_pairing(state: State, device_id: String, token: String) {
     if let Some(path) = &state.token_file {
         let _ = std::fs::write(path, &token);
     }
-    state.message.set("Wi‑Fi sent. Finding CyberCat over Bluetooth…".into());
+    state
+        .message
+        .set("Wi‑Fi sent. Finding CyberCat over Bluetooth…".into());
     zgui::reactive::spawn_detached(async move {
         let id = device_id.clone();
         let found = blocking(move || -> Result<(String, Option<String>), String> {
@@ -445,7 +521,9 @@ fn finish_pairing(state: State, device_id: String, token: String) {
                 ip.unwrap_or(mdns)
             }
             Err(error) => {
-                state.message.set(format!("Bluetooth: {error}. Trying Wi‑Fi…"));
+                state
+                    .message
+                    .set(format!("Bluetooth: {error}. Trying Wi‑Fi…"));
                 mdns
             }
         };
@@ -465,7 +543,11 @@ fn check_updates(state: State, announce: bool) {
     let message = state.message;
     let update = state.update;
     let firmware_update = state.firmware_update;
-    let board = state.status.with_untracked(|status| status.as_ref().and_then(|s| Some((s.board?, s.firmware_build?))));
+    let board = state.status.with_untracked(|status| {
+        status
+            .as_ref()
+            .and_then(|s| Some((s.board?, s.firmware_build?)))
+    });
     zgui::reactive::spawn_detached(async move {
         let found = blocking(move || {
             let installed = scanner::installed_version()?;
@@ -491,10 +573,10 @@ fn check_updates(state: State, announce: bool) {
                 }
             }
         }
-        if let Some((board, build)) = board {
-            if let Ok(found) = blocking(move || updates::latest_firmware(build, board)).await {
-                firmware_update.set(found);
-            }
+        if let Some((board, build)) = board
+            && let Ok(found) = blocking(move || updates::latest_firmware(build, board)).await
+        {
+            firmware_update.set(found);
         }
         busy.set(false);
     });
@@ -506,7 +588,9 @@ fn install_update(state: State) {
         return;
     }
     let Some(found) = state.update.get_untracked() else {
-        state.message.set("No update to install. Check for updates first.".into());
+        state
+            .message
+            .set("No update to install. Check for updates first.".into());
         return;
     };
     let Some(dir) = state.update_dir.clone() else {
@@ -533,14 +617,24 @@ fn install_update(state: State) {
 
 #[cfg(target_os = "android")]
 fn install_firmware(state: State) {
-    if state.update_busy.get_untracked() { return; }
-    let Some(update) = state.firmware_update.get_untracked() else { return; };
-    let Some(dir) = state.update_dir.clone() else { return; };
-    let Some(token) = state.token.get_untracked() else {
-        state.message.set("Pair CyberCat before updating firmware.".into());
+    if state.update_busy.get_untracked() {
+        return;
+    }
+    let Some(update) = state.firmware_update.get_untracked() else {
         return;
     };
-    let Some(device_id) = state.device_id.get_untracked() else { return; };
+    let Some(dir) = state.update_dir.clone() else {
+        return;
+    };
+    let Some(token) = state.token.get_untracked() else {
+        state
+            .message
+            .set("Pair CyberCat before updating firmware.".into());
+        return;
+    };
+    let Some(device_id) = state.device_id.get_untracked() else {
+        return;
+    };
     let address = state.target.get_untracked();
     let busy = state.update_busy;
     let message = state.message;
@@ -550,25 +644,45 @@ fn install_firmware(state: State) {
         let result = blocking(move || {
             let path = updates::download_firmware(&update, &dir)?;
             let base = address.trim_end_matches('/');
-            let url = if base.starts_with("http://") || base.starts_with("https://") { format!("{base}/recovery") } else { format!("http://{base}/recovery") };
-            let agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).build().new_agent();
+            let url = if base.starts_with("http://") || base.starts_with("https://") {
+                format!("{base}/recovery")
+            } else {
+                format!("http://{base}/recovery")
+            };
+            let agent = ureq::Agent::config_builder()
+                .timeout_global(Some(Duration::from_secs(10)))
+                .build()
+                .new_agent();
             // Recovery may already be running after an interrupted update.
             let _ = agent.post(url).send(token.as_bytes());
             scanner::install_firmware(&path.to_string_lossy(), &device_id)
-        }).await;
+        })
+        .await;
         match result {
             Ok(text) if !text.starts_with("firmware-done:") => message.set(text),
-            Ok(text) => { message.set(text.trim_start_matches("firmware-done:").to_owned()); busy.set(false); }
-            Err(error) => { message.set(format!("Firmware update failed: {error}")); busy.set(false); }
+            Ok(text) => {
+                message.set(text.trim_start_matches("firmware-done:").to_owned());
+                busy.set(false);
+            }
+            Err(error) => {
+                message.set(format!("Firmware update failed: {error}"));
+                busy.set(false);
+            }
         }
     });
 }
 
 #[cfg(target_os = "android")]
 fn install_recovery(state: State) {
-    if state.update_busy.get_untracked() { return; }
-    let Some(update) = state.firmware_update.get_untracked() else { return; };
-    let Some(token) = state.token.get_untracked() else { return; };
+    if state.update_busy.get_untracked() {
+        return;
+    }
+    let Some(update) = state.firmware_update.get_untracked() else {
+        return;
+    };
+    let Some(token) = state.token.get_untracked() else {
+        return;
+    };
     let address = state.target.get_untracked();
     let busy = state.update_busy;
     let message = state.message;
@@ -576,7 +690,10 @@ fn install_recovery(state: State) {
     message.set("Updating recovery firmware…".into());
     zgui::reactive::spawn_detached(async move {
         let result = blocking(move || updates::install_recovery(&update, &address, &token)).await;
-        message.set(match result { Ok(()) => "Recovery updated.".into(), Err(error) => format!("Recovery update failed: {error}") });
+        message.set(match result {
+            Ok(()) => "Recovery updated.".into(),
+            Err(error) => format!("Recovery update failed: {error}"),
+        });
         busy.set(false);
     });
 }
@@ -614,8 +731,13 @@ fn Companion() -> impl IntoView {
         let board_state = state.clone();
         let last_board = RwSignal::new_local(None::<(u8, u64)>);
         let board_timer = set_interval(Duration::from_secs(5), move || {
-            if !scanner::is_foreground().unwrap_or(false) || board_state.update_busy.get_untracked() { return; }
-            let current = board_state.status.with_untracked(|s| s.as_ref().and_then(|s| Some((s.board?, s.firmware_build?))));
+            if !scanner::is_foreground().unwrap_or(false) || board_state.update_busy.get_untracked()
+            {
+                return;
+            }
+            let current = board_state
+                .status
+                .with_untracked(|s| s.as_ref().and_then(|s| Some((s.board?, s.firmware_build?))));
             if current.is_some() && current != last_board.get_untracked() {
                 last_board.set(current);
                 check_updates(board_state.clone(), false);
@@ -630,8 +752,13 @@ fn Companion() -> impl IntoView {
                     refresh(report_state.clone());
                     return;
                 }
-                match report.strip_prefix("paired:").and_then(|pair| pair.split_once('#')) {
-                    Some((id, token)) => finish_pairing(report_state.clone(), id.to_owned(), token.to_owned()),
+                match report
+                    .strip_prefix("paired:")
+                    .and_then(|pair| pair.split_once('#'))
+                {
+                    Some((id, token)) => {
+                        finish_pairing(report_state.clone(), id.to_owned(), token.to_owned())
+                    }
                     None => report_state.message.set(report),
                 }
             }
@@ -640,33 +767,31 @@ fn Companion() -> impl IntoView {
     }
     // 0 My Cats, 1 Limits, 2 Settings.
     let tab = RwSignal::new_local(0u8);
+    #[cfg(not(target_os = "android"))]
+    let update_banner = ();
+    #[cfg(target_os = "android")]
     let update_banner = {
-        #[cfg(target_os = "android")]
-        {
-            let update = state.update;
-            let busy = state.update_busy;
-            let install_state = state.clone();
-            let firmware_state = state.clone();
-            let recovery_state = state.clone();
-            let firmware = state.firmware_update;
-            view! {
-                if move ||firmware.with(Option::is_some) {
-                    column(class="card") {
-                        text(class="section") {{move ||firmware.with(|u| u.as_ref().map(|u| format!("Firmware update available (build {})", u.code)).unwrap_or_default())}}
-                        Button(disabled=busy,on:click={let firmware_state = firmware_state.clone(); move |_|install_firmware(firmware_state.clone())}) {"Update CyberCat"}
-                        Button(variant=ButtonVariant::Secondary,disabled=busy,on:click={let recovery_state = recovery_state.clone(); move |_|install_recovery(recovery_state.clone())}) {"Update recovery"}
-                    }
+        let update = state.update;
+        let busy = state.update_busy;
+        let install_state = state.clone();
+        let firmware_state = state.clone();
+        let recovery_state = state.clone();
+        let firmware = state.firmware_update;
+        view! {
+            if move ||firmware.with(Option::is_some) {
+                column(class="card") {
+                    text(class="section") {{move ||firmware.with(|u| u.as_ref().map(|u| format!("Firmware update available (build {})", u.code)).unwrap_or_default())}}
+                    Button(disabled=busy,on:click={let firmware_state = firmware_state.clone(); move |_|install_firmware(firmware_state.clone())}) {"Update CyberCat"}
+                    Button(variant=ButtonVariant::Secondary,disabled=busy,on:click={let recovery_state = recovery_state.clone(); move |_|install_recovery(recovery_state.clone())}) {"Update recovery"}
                 }
-                if move ||update.with(Option::is_some) {
-                    column(class="card") {
-                        text(class="section") {{move ||update.with(|u| u.as_ref().map(|u| format!("App update available (build {})", u.code)).unwrap_or_default())}}
-                        Button(disabled=busy,on:click={let install_state = install_state.clone(); move |_|install_update(install_state.clone())}) {"Install update"}
-                    }
+            }
+            if move ||update.with(Option::is_some) {
+                column(class="card") {
+                    text(class="section") {{move ||update.with(|u| u.as_ref().map(|u| format!("App update available (build {})", u.code)).unwrap_or_default())}}
+                    Button(disabled=busy,on:click={let install_state = install_state.clone(); move |_|install_update(install_state.clone())}) {"Install update"}
                 }
             }
         }
-        #[cfg(not(target_os = "android"))]
-        ()
     };
     view! {
         ThemeProvider(light=Signal::stored_local(light_theme()),dark=Signal::stored_local(dark_theme())) {
@@ -928,10 +1053,14 @@ struct Launchable {
 }
 
 #[cfg(target_os = "android")]
-fn limits_command(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<String, LocalStorage>, command: serde_json::Value) {
-    match scanner::limits(&command.to_string())
-        .and_then(|json| serde_json::from_str::<LimitsState>(&json).map_err(|error| error.to_string()))
-    {
+fn limits_command(
+    limits: RwSignal<LimitsState, LocalStorage>,
+    message: RwSignal<String, LocalStorage>,
+    command: serde_json::Value,
+) {
+    match scanner::limits(&command.to_string()).and_then(|json| {
+        serde_json::from_str::<LimitsState>(&json).map_err(|error| error.to_string())
+    }) {
         Ok(next) => match next.error {
             Some(error) => message.set(error),
             None => limits.set(next),
@@ -979,7 +1108,10 @@ fn icon_svg(layers: &[design::Layer], stat: [u8; 3]) -> String {
             None => paths.push((paint, square)),
         }
     }
-    let body: String = paths.iter().map(|(paint, d)| format!("<path d=\"{d}\" {paint}/>")).collect();
+    let body: String = paths
+        .iter()
+        .map(|(paint, d)| format!("<path d=\"{d}\" {paint}/>"))
+        .collect();
     format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {side} {side}\">{body}</svg>")
 }
 
@@ -1007,23 +1139,32 @@ fn Meter(
     };
     let icon = icon_svg(layers, color);
     let alert_icon = icon_svg(layers, design::CRITICAL);
-    let cat = move || status.with(|state| state.as_ref().and_then(|state| state.cats.get(index)).cloned());
-    let value = move || {
-        cat().map_or(0, |cat| match kind {
-            StatKind::Food => cat.food,
-            StatKind::Play => cat.play,
-            StatKind::Energy => cat.energy,
-            StatKind::Health => cat.health,
-            StatKind::Love => i32::from(cat.love.unwrap_or(0)),
+    let cat = move || {
+        status.with(|state| {
+            state
+                .as_ref()
+                .and_then(|state| state.cats.get(index))
+                .cloned()
         })
-        .clamp(0, 100)
+    };
+    let value = move || {
+        cat()
+            .map_or(0, |cat| match kind {
+                StatKind::Food => cat.food,
+                StatKind::Play => cat.play,
+                StatKind::Energy => cat.energy,
+                StatKind::Health => cat.health,
+                StatKind::Love => i32::from(cat.love.unwrap_or(0)),
+            })
+            .clamp(0, 100)
     };
     // Same rules as the board: bar colour by level, health icon red when sick or low.
     let good = move || value() > design::GOOD_ABOVE;
     let low = move || !good() && value() > design::LOW_ABOVE;
     let critical = move || value() <= design::LOW_ABOVE;
     let health_alert = move || {
-        matches!(kind, StatKind::Health) && (cat().is_some_and(|cat| cat.sick) || value() < design::HEALTH_ALERT_BELOW)
+        matches!(kind, StatKind::Health)
+            && (cat().is_some_and(|cat| cat.sick) || value() < design::HEALTH_ALERT_BELOW)
     };
     view! {
         row(class="meter") {
@@ -1086,7 +1227,10 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
     let snapshot_dir = android_app
         .internal_data_path()
         .map(|dir| dir.join("scrapbook"));
-    let snapshots = snapshot_dir.as_deref().map(cats::load_snapshots).unwrap_or_default();
+    let snapshots = snapshot_dir
+        .as_deref()
+        .map(cats::load_snapshots)
+        .unwrap_or_default();
     // Last good status, so the cats show at launch before the board answers.
     let status_file = android_app
         .internal_data_path()
@@ -1107,7 +1251,10 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
     app()
         .with_title("CyberCat")
         .with_application_id("dev.cybercat.companion")
-        .with_stylesheet(concat!(include_str!("theme.css"), include_str!("style.css")))
+        .with_stylesheet(concat!(
+            include_str!("theme.css"),
+            include_str!("style.css")
+        ))
         .with_context(move || {
             provide_local_context(State {
                 address: RwSignal::new_local(address.clone()),
@@ -1120,7 +1267,8 @@ pub fn android_main(android_app: zgui::app::AndroidApp) {
                 link: RwSignal::new_local("Not connected".into()),
                 update_dir: update_dir.clone(),
                 portraits: RwSignal::new_local(portraits.clone()),
-                finds: cats::FindArt::load(),
+                finds: cats::Art::finds(),
+                shop: cats::Art::shop(),
                 portrait_dir: portrait_dir.clone(),
                 snapshots: RwSignal::new_local(snapshots.clone()),
                 snapshot_dir: snapshot_dir.clone(),
@@ -1147,13 +1295,17 @@ pub fn run() -> Result<(), zgui::Error> {
         address: RwSignal::new_local(String::new()),
         status: RwSignal::new_local(None),
         link: RwSignal::new_local("Not connected".into()),
-        finds: cats::FindArt::load(),
+        finds: cats::Art::finds(),
+        shop: cats::Art::shop(),
         ..State::default()
     };
     app()
         .with_title("CyberCat")
         .with_size(390.0, 760.0)
-        .with_stylesheet(concat!(include_str!("theme.css"), include_str!("style.css")))
+        .with_stylesheet(concat!(
+            include_str!("theme.css"),
+            include_str!("style.css")
+        ))
         .with_context(move || provide_local_context(state.clone()))
         .run(|| view! {Companion()})
 }

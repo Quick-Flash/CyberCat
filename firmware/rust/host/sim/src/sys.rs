@@ -19,11 +19,19 @@ pub fn advance(ms: u32) {
 /// time(nullptr): unix seconds, or seconds since boot while the clock is unset.
 pub fn time() -> u32 {
     let base = UNIX_BASE.get();
-    if base != 0 { (base + (millis() / 1000) as i64) as u32 } else { millis() / 1000 }
+    if base != 0 {
+        (base + (millis() / 1000) as i64) as u32
+    } else {
+        millis() / 1000
+    }
 }
 
 pub fn set_clock(unix: i64) {
-    UNIX_BASE.set(if unix != 0 { unix - (millis() / 1000) as i64 } else { 0 });
+    UNIX_BASE.set(if unix != 0 {
+        unix - (millis() / 1000) as i64
+    } else {
+        0
+    });
 }
 
 pub fn seed(value: u32) {
@@ -41,10 +49,18 @@ fn next() -> u32 {
 
 /// Arduino random(howbig).
 pub fn random(howbig: i32) -> i32 {
-    if howbig <= 0 { 0 } else { (next() % howbig as u32) as i32 }
+    if howbig <= 0 {
+        0
+    } else {
+        (next() % howbig as u32) as i32
+    }
 }
 
 /// Arduino random(howsmall, howbig).
 pub fn random_range(howsmall: i32, howbig: i32) -> i32 {
-    if howsmall >= howbig { howsmall } else { random(howbig - howsmall) + howsmall }
+    if howsmall >= howbig {
+        howsmall
+    } else {
+        random(howbig - howsmall) + howsmall
+    }
 }

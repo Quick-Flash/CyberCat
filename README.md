@@ -144,10 +144,17 @@ For the LCDWiki/Hosyond E32R24P board run `python case/build_case.py e32r24p`; S
 `LCD_STACK` for display thickness, `TILT` for the viewing angle, `LIGHT_X/LIGHT_Y` to move the
 LED glow spot.
 
+## 🔧 Checks
+
+`cargo xtask` lists every command. Run `cargo xtask pre-commit` before committing: it formats the code, then runs what CI runs (generated files, tests, and lints for the app, simulator, and every board, where any warning fails). It needs the `esp` toolchain from `espup` and an Android NDK.
+
+`cargo xtask deploy` builds the firmware and flashes it over USB, keeping saves and Wi-Fi.
+
 ## 📁 Project structure
 ```
 firmware/rust/       Rust game and recovery firmware
 firmware/rust/host/  Host tests and historical UI reference fixtures
+xtask/              checks and builds (`cargo xtask`)
 case/               case generator, STL files, preview
 web_flasher/        browser-based installer (ESP Web Tools)
 ```

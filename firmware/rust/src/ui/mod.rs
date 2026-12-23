@@ -11,6 +11,7 @@ mod menus;
 mod pages;
 mod room;
 mod scenes;
+#[rustfmt::skip] // generated
 mod sprites;
 mod touch;
 mod toys;
@@ -185,8 +186,10 @@ const CLOTHES_ITEMS: [&str; Outfit::COUNT as usize] = [
     "A flower",
     "Party hat",
 ];
-const OUTFIT_SHORT: [&str; Outfit::COUNT as usize] =
-    ["", "Bandana", "Bow", "Scarf", "Bell", "Vest", "Cap", "Crown", "Raincoat", "Sweater", "Flower", "Party"];
+const OUTFIT_SHORT: [&str; Outfit::COUNT as usize] = [
+    "", "Bandana", "Bow", "Scarf", "Bell", "Vest", "Cap", "Crown", "Raincoat", "Sweater", "Flower",
+    "Party",
+];
 const ROOM_PAINTS: [u16; 6] = [
     rgb(198, 228, 250),
     rgb(220, 204, 241),
@@ -196,7 +199,13 @@ const ROOM_PAINTS: [u16; 6] = [
     rgb(224, 222, 206),
 ];
 const PAINT_NAMES: [&str; 6] = ["Sky", "Lilac", "Sage", "Peach", "Rose", "Oat"];
-const TOOLS: [Tool; 5] = [Tool::Hands, Tool::Brush, Tool::Laser, Tool::Feather, Tool::Ball];
+const TOOLS: [Tool; 5] = [
+    Tool::Hands,
+    Tool::Brush,
+    Tool::Laser,
+    Tool::Feather,
+    Tool::Ball,
+];
 const TOOL_NAMES: [&str; 5] = ["Hands", "Brush", "Laser", "Feather", "Ball"];
 const HUNT_MS: u32 = 15000;
 const COUNTDOWN_MS: u32 = 1800;
@@ -265,7 +274,6 @@ const GRUDGE_MAX_MS: u32 = 15 * 60 * 1000;
 const PROUD_MS: u32 = 2 * 60 * 1000;
 const GOAL_LOVE: u8 = 15;
 const TOY_BOTHER_DISTANCE: i32 = 48;
-const BRIGHTNESS_ACTIVE: u8 = 200;
 const BRIGHTNESS_IDLE: u8 = 50;
 const BRIGHTNESS_NIGHT: u8 = 12;
 const ACTIVE_FRAME_MS: u32 = 16;
@@ -283,7 +291,6 @@ mod theme {
     pub const GOOD: u16 = rgb(90, 200, 120);
     pub const LOW: u16 = rgb(250, 200, 60);
     pub const CRITICAL: u16 = rgb(235, 70, 80);
-    pub const HEALTH_ALERT_BELOW: i32 = 30;
     pub const fn level(pct: i32) -> u16 {
         if pct > 50 {
             GOOD
@@ -311,7 +318,7 @@ fn sleeping_roll(elapsed: u32) -> f32 {
     let shift = ease(1.0f32.min((elapsed % SLEEP_POSE_MS) as f32 / SLEEP_ROLL_MS as f32));
     if pose == 0 {
         0.0
-    } else if pose % 2 != 0 {
+    } else if !pose.is_multiple_of(2) {
         shift
     } else {
         1.0 - shift
@@ -601,13 +608,7 @@ fn dress_cat(pose: &mut CatPose, pet: &Pet, cat: u8) {
     pose.cone = pet.wears_cone(cat);
 }
 
-fn draw_shop_preview(
-    g: &mut Gfx,
-    x: i32,
-    y: i32,
-    item: i32,
-    furniture: bool,
-) {
+fn draw_shop_preview(g: &mut Gfx, x: i32, y: i32, item: i32, furniture: bool) {
     let wood = rgb(199, 153, 108);
     let leaf = rgb(115, 184, 140);
     let blue = rgb(105, 176, 227);
@@ -731,7 +732,16 @@ fn format_clock(minute: Option<i32>, twelve_hour: bool) -> (Text<6>, &'static st
 
 /// `show` fades the digits in from `ground`.
 #[allow(clippy::too_many_arguments)]
-fn draw_lcd_clock(target: &mut Gfx, clock: &str, period: &str, x: i32, y: i32, scale: f32, ground: u16, show: f32) {
+fn draw_lcd_clock(
+    target: &mut Gfx,
+    clock: &str,
+    period: &str,
+    x: i32,
+    y: i32,
+    scale: f32,
+    ground: u16,
+    show: f32,
+) {
     let on = blend(ground, rgb(245, 248, 225), show);
     let shadow = blend(ground, rgb(39, 43, 49), show);
     const SEGMENTS: [[i32; 4]; 7] = [
@@ -1739,7 +1749,11 @@ impl<'a> Ui<'a> {
             Mode::BugHunt => [i32::from(self.caught), 0, 0],
             Mode::FishCatch => [i32::from(self.fish_score), 0, 0],
             Mode::Maze | Mode::ToyPuzzle => [
-                if self.mode == Mode::Maze { i32::from(self.maze.cat) } else { i32::from(self.toys.board.now.cat) },
+                if self.mode == Mode::Maze {
+                    i32::from(self.maze.cat)
+                } else {
+                    i32::from(self.toys.board.now.cat)
+                },
                 i32::from(self.board_complete_at != 0),
                 0,
             ],
@@ -1864,7 +1878,8 @@ impl<'a> Ui<'a> {
         self.lcd.fill_rect(0, 195, W, 55, BG);
         self.lcd.set_font(Font::Font2);
         self.lcd.set_text_datum(Datum::MiddleCenter);
-        self.lcd.set_text_color(if result >= 3 { deck::WINE } else { theme::INK });
+        self.lcd
+            .set_text_color(if result >= 3 { deck::WINE } else { theme::INK });
         let message = match result {
             1 => "Connecting...",
             2 => "Wi-Fi connected",
@@ -1923,7 +1938,8 @@ impl<'a> Ui<'a> {
             if idle && self.pet.evening(0) && !self.pet.life().bedded {
                 self.pet.go_to_bed(); // forgotten cats turn in by themselves
             }
-            if self.idle_clock_at == 0 && (self.pet.life().in_bed || (idle && time() >= CLOCK_SET)) {
+            if self.idle_clock_at == 0 && (self.pet.life().in_bed || (idle && time() >= CLOCK_SET))
+            {
                 self.start_clock(now, BG);
             }
         }
@@ -2005,8 +2021,10 @@ impl<'a> Ui<'a> {
                 && (now.wrapping_sub(self.other_walk_at) < 1450
                     || self.laser_pounces[other].active()
                     || self.reactions[other].kind != Reaction::None);
-            let fading = self.idle_clock_at != 0 && now.wrapping_sub(self.idle_clock_at) < CLOCK_FADE_MS;
-            let celebrating = (self.wish_done_at != 0 && now.wrapping_sub(self.wish_done_at) < 1600)
+            let fading =
+                self.idle_clock_at != 0 && now.wrapping_sub(self.idle_clock_at) < CLOCK_FADE_MS;
+            let celebrating = (self.wish_done_at != 0
+                && now.wrapping_sub(self.wish_done_at) < 1600)
                 || (self.leap.kind != 0 && now.wrapping_sub(self.leap.at) < scenes::LEAP_MS);
             let room = self.room_cat as usize;
             let moving = self.shade_position != (self.room_shade[room] as u8) as f32
@@ -2042,7 +2060,8 @@ impl<'a> Ui<'a> {
         {
             self.seen_revision = self.pet.revision();
             self.draw_rooms();
-        } else if self.mode == Mode::BugHunt && now.wrapping_sub(self.last_frame) >= ACTIVE_FRAME_MS {
+        } else if self.mode == Mode::BugHunt && now.wrapping_sub(self.last_frame) >= ACTIVE_FRAME_MS
+        {
             self.last_frame = now;
             self.draw_bug_hunt(now);
         } else if matches!(self.mode, Mode::Maze | Mode::ToyPuzzle)
@@ -2091,7 +2110,9 @@ impl<'a> Ui<'a> {
         {
             self.last_frame = now;
             self.draw_treat_team(now);
-        } else if self.mode == Mode::FishCatch && now.wrapping_sub(self.last_frame) >= ACTIVE_FRAME_MS {
+        } else if self.mode == Mode::FishCatch
+            && now.wrapping_sub(self.last_frame) >= ACTIVE_FRAME_MS
+        {
             self.last_frame = now;
             self.draw_fish_catch(now);
         }

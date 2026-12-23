@@ -55,8 +55,8 @@ pub async fn run(
     loop {
         Timer::at(deadline).await;
         if let Some(row) = ROW.try_take() {
-            for line in buffer.as_mut_slice().chunks_exact_mut(480) {
-                for (pixel, bytes) in row.iter().zip(line.chunks_exact_mut(2)) {
+            for line in buffer.as_mut_slice().as_chunks_mut::<480>().0 {
+                for (pixel, bytes) in row.iter().zip(line.as_chunks_mut::<2>().0) {
                     bytes.copy_from_slice(&pixel.to_be_bytes());
                 }
             }

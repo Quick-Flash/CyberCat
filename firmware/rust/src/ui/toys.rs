@@ -36,7 +36,11 @@ pub(super) struct ToyBoard {
 impl ToyBoard {
     /// '#' wall, '.' mat, 'r' slippery rug, 'c' cushion, 'd' cat door, '@' cat, 'b' box, 'y' yarn, 'm' mouse.
     pub fn new(level: &[&str; BOARD_H as usize]) -> Self {
-        let mut board = Self { tiles: [b' '; TILES], kinds: [Toy::None; MAX_TOYS], now: Places::default() };
+        let mut board = Self {
+            tiles: [b' '; TILES],
+            kinds: [Toy::None; MAX_TOYS],
+            now: Places::default(),
+        };
         let mut count = 0;
         for (i, tile) in level.iter().flat_map(|row| row.bytes()).enumerate() {
             let toy = match tile {
@@ -70,7 +74,12 @@ impl ToyBoard {
     /// Toys on mats, and all toys.
     pub fn parked(&self) -> (i32, i32) {
         let toys = (0..MAX_TOYS).filter(|&i| self.kinds[i] != Toy::None);
-        (toys.clone().filter(|&i| self.tile(self.now.toys[i]) == b'.').count() as i32, toys.count() as i32)
+        (
+            toys.clone()
+                .filter(|&i| self.tile(self.now.toys[i]) == b'.')
+                .count() as i32,
+            toys.count() as i32,
+        )
     }
 
     pub fn tidy(&self) -> bool {
@@ -83,7 +92,10 @@ impl ToyBoard {
         let start = self.now.toys[toy];
         loop {
             let next = self.now.toys[toy] + step;
-            if matches!(self.tile(next), b'#' | b'd') || self.toy_at(next).is_some() || next == self.now.cat {
+            if matches!(self.tile(next), b'#' | b'd')
+                || self.toy_at(next).is_some()
+                || next == self.now.cat
+            {
                 break;
             }
             self.now.toys[toy] = next;
@@ -99,35 +111,37 @@ impl ToyBoard {
     /// so a board that still has a solution never counts as stuck.
     pub fn stuck(&self) -> bool {
         let wall = |at: i8| matches!(self.tile(at), b'#' | b'd');
-        (0..MAX_TOYS).filter(|&i| self.kinds[i] != Toy::None).any(|i| {
-            let mut seen = 1u64 << self.now.toys[i];
-            let mut left = seen;
-            while left != 0 {
-                let at = left.trailing_zeros() as i8;
-                left &= left - 1;
-                if self.tile(at) == b'.' {
-                    return false;
-                }
-                for step in [-WIDTH, -1, 1, WIDTH] {
-                    // The cat has to stand on the other side.
-                    if self.tile(at - step) == b'#' {
-                        continue;
+        (0..MAX_TOYS)
+            .filter(|&i| self.kinds[i] != Toy::None)
+            .any(|i| {
+                let mut seen = 1u64 << self.now.toys[i];
+                let mut left = seen;
+                while left != 0 {
+                    let at = left.trailing_zeros() as i8;
+                    left &= left - 1;
+                    if self.tile(at) == b'.' {
+                        return false;
                     }
-                    let mut next = at + step;
-                    while !wall(next) {
-                        if seen & 1 << next == 0 {
-                            seen |= 1 << next;
-                            left |= 1 << next;
+                    for step in [-WIDTH, -1, 1, WIDTH] {
+                        // The cat has to stand on the other side.
+                        if self.tile(at - step) == b'#' {
+                            continue;
                         }
-                        if self.kinds[i] != Toy::Yarn && self.tile(next) != b'r' {
-                            break;
+                        let mut next = at + step;
+                        while !wall(next) {
+                            if seen & 1 << next == 0 {
+                                seen |= 1 << next;
+                                left |= 1 << next;
+                            }
+                            if self.kinds[i] != Toy::Yarn && self.tile(next) != b'r' {
+                                break;
+                            }
+                            next += step;
                         }
-                        next += step;
                     }
                 }
-            }
-            true
-        })
+                true
+            })
     }
 
     /// One step of the cat with everything it sets off. False when the way is blocked.
@@ -182,7 +196,8 @@ const HINTS: [(u8, &str); 7] = [
 ];
 
 const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
-    Level { // 1
+    Level {
+        // 1
         way: "urululd",
         rows: [
             "#########",
@@ -194,7 +209,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 2
+    Level {
+        // 2
         way: "rdrulurrurd",
         rows: [
             "#########",
@@ -206,7 +222,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 3
+    Level {
+        // 3
         way: "ulluldrdl",
         rows: [
             "#########",
@@ -218,7 +235,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 4
+    Level {
+        // 4
         way: "ldrrdruddruululur",
         rows: [
             "#########",
@@ -230,7 +248,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 5
+    Level {
+        // 5
         way: "ururdrurdllldrurrd",
         rows: [
             "#########",
@@ -242,7 +261,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 6
+    Level {
+        // 6
         way: "rdlrdldlurullullddrurul",
         rows: [
             "#########",
@@ -254,7 +274,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 7
+    Level {
+        // 7
         way: "uururdlddr",
         rows: [
             "#########",
@@ -266,7 +287,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 8
+    Level {
+        // 8
         way: "ddrurllurrrrdrrulddl",
         rows: [
             "#########",
@@ -278,7 +300,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 9
+    Level {
+        // 9
         way: "rddrdrulurrdru",
         rows: [
             "#########",
@@ -290,7 +313,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 10
+    Level {
+        // 10
         way: "ulurluurddrdlurrrdru",
         rows: [
             "#########",
@@ -302,7 +326,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 11
+    Level {
+        // 11
         way: "ldrrrdrulllururddruddl",
         rows: [
             "#########",
@@ -314,7 +339,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 12
+    Level {
+        // 12
         way: "lllurdrulllururrdrdlludl",
         rows: [
             "#########",
@@ -326,7 +352,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 13
+    Level {
+        // 13
         way: "lldldr",
         rows: [
             "#########",
@@ -338,7 +365,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 14
+    Level {
+        // 14
         way: "dddrdrurlulurrr",
         rows: [
             "#########",
@@ -350,7 +378,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 15
+    Level {
+        // 15
         way: "rrrdrruurulllrddldr",
         rows: [
             "#########",
@@ -362,7 +391,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 16
+    Level {
+        // 16
         way: "rdrrrurrddluulluldldrrrrdru",
         rows: [
             "#########",
@@ -374,7 +404,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 17
+    Level {
+        // 17
         way: "rurldllurrdrruuurulldddrdl",
         rows: [
             "#########",
@@ -386,7 +417,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 18
+    Level {
+        // 18
         way: "uuurdurrdlddlulurulllldrurrrdurd",
         rows: [
             "#########",
@@ -398,7 +430,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 19
+    Level {
+        // 19
         way: "rrddldlruul",
         rows: [
             "#########",
@@ -410,7 +443,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 20
+    Level {
+        // 20
         way: "ullllddrurdurdrurddru",
         rows: [
             "#########",
@@ -422,7 +456,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 21
+    Level {
+        // 21
         way: "uululllddrruuurrdrdduldl",
         rows: [
             "#########",
@@ -434,7 +469,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 22
+    Level {
+        // 22
         way: "uuulllddrururrdldlddrru",
         rows: [
             "#########",
@@ -446,7 +482,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 23
+    Level {
+        // 23
         way: "lldldlluuurrlddldrurrr",
         rows: [
             "#########",
@@ -458,7 +495,8 @@ const LEVELS: [Level; crate::life::TOY_LEVELS as usize] = [
             "#########",
         ],
     },
-    Level { // 24
+    Level {
+        // 24
         way: "lluurlllldrrddlurrrruululldlldrdruu",
         rows: [
             "#########",
@@ -487,7 +525,15 @@ pub(super) struct ToyGame {
 impl ToyGame {
     pub fn new(level: u8) -> Self {
         let board = ToyBoard::new(&LEVELS[level as usize].rows);
-        Self { board, before: board.now, level, moves: 0, undo: [Places::default(); 64], undo_count: 0, stuck: false }
+        Self {
+            board,
+            before: board.now,
+            level,
+            moves: 0,
+            undo: [Places::default(); 64],
+            undo_count: 0,
+            stuck: false,
+        }
     }
 
     fn goals(&self) -> [u8; 2] {
@@ -495,7 +541,11 @@ impl ToyGame {
     }
 
     fn stars(&self) -> u8 {
-        1 + self.goals().iter().filter(|&&goal| self.moves <= goal).count() as u8
+        1 + self
+            .goals()
+            .iter()
+            .filter(|&&goal| self.moves <= goal)
+            .count() as u8
     }
 
     /// Long rolls take longer.
@@ -503,7 +553,11 @@ impl ToyGame {
         let far = (0..MAX_TOYS)
             .map(|i| {
                 let gap = (self.board.now.toys[i] - self.before.toys[i]).unsigned_abs() as u32;
-                if gap >= WIDTH as u32 { gap / WIDTH as u32 } else { gap }
+                if gap >= WIDTH as u32 {
+                    gap / WIDTH as u32
+                } else {
+                    gap
+                }
             })
             .max()
             .unwrap_or(0);
@@ -520,10 +574,30 @@ struct RoomLook {
 }
 
 const LOOKS: [RoomLook; 4] = [
-    RoomLook { paper: rgb(244, 214, 200), pattern: rgb(250, 230, 218), floor: rgb(238, 210, 174), line: rgb(222, 188, 152) },
-    RoomLook { paper: rgb(212, 204, 238), pattern: rgb(228, 222, 246), floor: rgb(240, 226, 232), line: rgb(228, 208, 220) },
-    RoomLook { paper: rgb(194, 220, 218), pattern: rgb(214, 234, 230), floor: rgb(242, 234, 220), line: rgb(226, 214, 200) },
-    RoomLook { paper: rgb(224, 200, 186), pattern: rgb(234, 214, 200), floor: rgb(222, 190, 162), line: rgb(204, 168, 142) },
+    RoomLook {
+        paper: rgb(244, 214, 200),
+        pattern: rgb(250, 230, 218),
+        floor: rgb(238, 210, 174),
+        line: rgb(222, 188, 152),
+    },
+    RoomLook {
+        paper: rgb(212, 204, 238),
+        pattern: rgb(228, 222, 246),
+        floor: rgb(240, 226, 232),
+        line: rgb(228, 208, 220),
+    },
+    RoomLook {
+        paper: rgb(194, 220, 218),
+        pattern: rgb(214, 234, 230),
+        floor: rgb(242, 234, 220),
+        line: rgb(226, 214, 200),
+    },
+    RoomLook {
+        paper: rgb(224, 200, 186),
+        pattern: rgb(234, 214, 200),
+        floor: rgb(222, 190, 162),
+        line: rgb(204, 168, 142),
+    },
 ];
 const WOOD: u16 = rgb(178, 128, 108);
 
@@ -549,10 +623,24 @@ fn draw_room(g: &mut Gfx, room: usize, grid: BoardGeometry) {
     let (width, height) = ((grid.width - 2) * TILE, (grid.height - 2) * TILE);
     // Window and pictures peek out below the title.
     g.fill_rect(left + 14, 28, 40, 26, WOOD);
-    g.fill_rect(left + 16, 28, 36, 23, if room == 1 { rgb(84, 88, 150) } else { rgb(176, 220, 242) });
+    g.fill_rect(
+        left + 16,
+        28,
+        36,
+        23,
+        if room == 1 {
+            rgb(84, 88, 150)
+        } else {
+            rgb(176, 220, 242)
+        },
+    );
     g.fill_rect(left + 33, 28, 2, 23, WOOD);
     g.fill_rect(left + 11, 52, 46, 3, blend(WOOD, pal::WHITE, 0.3));
-    for (x, color) in [(left + 84, rgb(246, 170, 160)), (left + 108, rgb(150, 196, 176)), (left + 144, rgb(246, 206, 130))] {
+    for (x, color) in [
+        (left + 84, rgb(246, 170, 160)),
+        (left + 108, rgb(150, 196, 176)),
+        (left + 144, rgb(246, 206, 130)),
+    ] {
         g.fill_round_rect(x, 35, 18, 17, 2, WOOD);
         g.fill_rect(x + 2, 37, 14, 13, CREAM);
         g.fill_circle(x + 8, 43, 4, color);
@@ -591,10 +679,20 @@ fn draw_floor(g: &mut Gfx, room: usize, x: i32, y: i32, left: i32, top: i32) {
 }
 
 fn draw_mat(g: &mut Gfx, left: i32, top: i32, occupied: bool) {
-    let cloth = if occupied { rgb(126, 200, 132) } else { rgb(112, 178, 186) };
+    let cloth = if occupied {
+        rgb(126, 200, 132)
+    } else {
+        rgb(112, 178, 186)
+    };
     // Fringe, cloth, stitches and a paw.
     for i in 0..6 {
-        g.fill_rect(left + 4 + i * 3, top + 1, 2, 24, blend(cloth, pal::WHITE, 0.5));
+        g.fill_rect(
+            left + 4 + i * 3,
+            top + 1,
+            2,
+            24,
+            blend(cloth, pal::WHITE, 0.5),
+        );
     }
     g.fill_round_rect(left + 1, top + 3, 24, 20, 4, shade(cloth));
     g.fill_round_rect(left + 2, top + 3, 22, 18, 4, cloth);
@@ -614,7 +712,14 @@ fn draw_toy(g: &mut Gfx, kind: Toy, x: i32, y: i32, turn: f32, facing: i32) {
         return;
     }
     for (inset, row) in [(2, 9), (0, 10), (0, 11), (2, 12)] {
-        g.fill_rect_alpha(x - 11 + inset, y + row, 22 - 2 * inset, 1, 60, rgb(70, 44, 60));
+        g.fill_rect_alpha(
+            x - 11 + inset,
+            y + row,
+            22 - 2 * inset,
+            1,
+            60,
+            rgb(70, 44, 60),
+        );
     }
     match kind {
         Toy::Yarn => sprites::YARN[(turn * 1.3) as usize % 3].draw(g, x, y + 11, facing < 0),
@@ -646,15 +751,39 @@ impl Ui<'_> {
                 let open = level <= ui.pet.life().toy_open;
                 let stars = ui.pet.toy_stars(level);
                 let next = open && stars == 0;
-                g.fill_round_rect(x, y, 74, 80, 10, if next { deck::GOLD } else if open { deck::TILE } else { deck::EMPTY });
+                g.fill_round_rect(
+                    x,
+                    y,
+                    74,
+                    80,
+                    10,
+                    if next {
+                        deck::GOLD
+                    } else if open {
+                        deck::TILE
+                    } else {
+                        deck::EMPTY
+                    },
+                );
                 if next {
                     g.fill_round_rect(x + 2, y + 2, 70, 76, 9, deck::TILE);
                 }
                 let number = text!(4, "{}", level + 1);
-                deck::center(g, Font::SansBold12, if open { pal::INK } else { deck::MUTED }, number.as_str(), x + 37, y + 28);
+                deck::center(
+                    g,
+                    Font::SansBold12,
+                    if open { pal::INK } else { deck::MUTED },
+                    number.as_str(),
+                    x + 37,
+                    y + 28,
+                );
                 if open {
                     for star in 0..3 {
-                        let color = if star < stars as i32 { deck::GOLD_DARK } else { deck::EMPTY };
+                        let color = if star < stars as i32 {
+                            deck::GOLD_DARK
+                        } else {
+                            deck::EMPTY
+                        };
                         deck::star(g, x + 17 + star * 20, y + 59, 8.0, color);
                     }
                 } else if level == ui.pet.life().toy_open + 1 {
@@ -680,7 +809,8 @@ impl Ui<'_> {
         if !(60..226).contains(&y) {
             return;
         }
-        let level = self.levels_page as i32 * PER_ROOM + (y - 60) / 85 * 3 + ((x - 5) / 78).clamp(0, 2);
+        let level =
+            self.levels_page as i32 * PER_ROOM + (y - 60) / 85 * 3 + ((x - 5) / 78).clamp(0, 2);
         if level as u8 <= self.pet.life().toy_open + 1 {
             self.pet.open_toy_level(level as u8);
             self.play_level(level as u8);
@@ -779,7 +909,12 @@ impl Ui<'_> {
             let (level, stars) = (game.level, game.stars());
             self.board_complete_at = now;
             let coins = self.pet.finish_toy_level(level, stars);
-            self.result = RoundResult { title: "All tidy!", score: stars, coins, record: false };
+            self.result = RoundResult {
+                title: "All tidy!",
+                score: stars,
+                coins,
+                record: false,
+            };
             self.settle_play_reward(3);
             self.fulfill_wish(Wish::Play);
             self.first_play();
@@ -804,7 +939,11 @@ impl Ui<'_> {
         // Walls inside the room are furniture.
         let tile_at = |x: i32, y: i32| {
             let inside = x > 0 && y > 0 && x < grid.width - 1 && y < grid.height - 1;
-            if inside { board.tile((y * BOARD_W + x) as i8) } else { b' ' }
+            if inside {
+                board.tile((y * BOARD_W + x) as i8)
+            } else {
+                b' '
+            }
         };
         let solid = |x: i32, y: i32| matches!(tile_at(x, y), b'#' | b'd');
         for y in 1..grid.height - 1 {
@@ -815,7 +954,12 @@ impl Ui<'_> {
                     continue;
                 }
                 let tile = tile_at(x, y);
-                let (west, east, north, south) = (solid(x - 1, y), solid(x + 1, y), solid(x, y - 1), solid(x, y + 1));
+                let (west, east, north, south) = (
+                    solid(x - 1, y),
+                    solid(x + 1, y),
+                    solid(x, y - 1),
+                    solid(x, y + 1),
+                );
                 if !solid(x, y) {
                     draw_floor(g, room, x, y, left, top);
                     if north {
@@ -826,12 +970,20 @@ impl Ui<'_> {
                     b'#' if !(west || east || north || south) => {
                         draw_floor(g, room, x, y, left, top);
                         for (inset, row) in [(2, 23), (0, 24), (2, 25)] {
-                            g.fill_rect_alpha(left + 4 + inset, top + row, 18 - 2 * inset, 1, 60, rgb(70, 44, 60));
+                            g.fill_rect_alpha(
+                                left + 4 + inset,
+                                top + row,
+                                18 - 2 * inset,
+                                1,
+                                60,
+                                rgb(70, 44, 60),
+                            );
                         }
                         sprites::PLANT.draw(g, left + 13, top + 25, false);
                     }
                     b'#' | b'd' => {
-                        let (wood, light, dark) = (rgb(206, 156, 128), rgb(234, 194, 162), rgb(150, 100, 92));
+                        let (wood, light, dark) =
+                            (rgb(206, 156, 128), rgb(234, 194, 162), rgb(150, 100, 92));
                         g.fill_rect(left, top, TILE, TILE, wood);
                         if !north {
                             g.fill_rect(left, top, TILE, 2, light);
@@ -847,10 +999,21 @@ impl Ui<'_> {
                             g.fill_rect(left, top + 10, TILE, 2, light);
                             g.fill_rect(left, top + 12, TILE, 14, dark);
                             if tile == b'#' {
-                                let books = [rgb(236, 132, 132), rgb(246, 200, 116), rgb(126, 186, 174), rgb(160, 144, 212)];
+                                let books = [
+                                    rgb(236, 132, 132),
+                                    rgb(246, 200, 116),
+                                    rgb(126, 186, 174),
+                                    rgb(160, 144, 212),
+                                ];
                                 for i in 0..5 {
                                     let tall = 8 + (i * 3 + x) % 3;
-                                    g.fill_rect(left + 3 + i * 4, top + 24 - tall, 3, tall, books[((i + x * 2 + y) % 4) as usize]);
+                                    g.fill_rect(
+                                        left + 3 + i * 4,
+                                        top + 24 - tall,
+                                        3,
+                                        tall,
+                                        books[((i + x * 2 + y) % 4) as usize],
+                                    );
                                 }
                             }
                             g.fill_rect(left, top + 24, TILE, 2, wood);
@@ -866,7 +1029,9 @@ impl Ui<'_> {
                     }
                     b'.' => {
                         let at = (y * BOARD_W + x) as i8;
-                        let occupied = slide >= 1.0 && (0..MAX_TOYS).any(|i| board.kinds[i] != Toy::None && board.now.toys[i] == at);
+                        let occupied = slide >= 1.0
+                            && (0..MAX_TOYS)
+                                .any(|i| board.kinds[i] != Toy::None && board.now.toys[i] == at);
                         draw_mat(g, left, top, occupied);
                     }
                     b'r' => {
@@ -884,7 +1049,16 @@ impl Ui<'_> {
                                 g.fill_rect(x, y, w, h, hem);
                             }
                         }
-                        for (dx, dy) in [(13, 8), (12, 9), (11, 10), (10, 11), (9, 12), (16, 13), (15, 14), (14, 15)] {
+                        for (dx, dy) in [
+                            (13, 8),
+                            (12, 9),
+                            (11, 10),
+                            (10, 11),
+                            (9, 12),
+                            (16, 13),
+                            (15, 14),
+                            (14, 15),
+                        ] {
                             g.fill_rect(left + dx, top + dy, 2, 1, rgb(206, 224, 248));
                         }
                     }
@@ -894,20 +1068,50 @@ impl Ui<'_> {
             }
         }
         let place = |from: i8, to: i8, glide: f32| {
-            let point = |at: i8| (grid.left + (at % WIDTH) as i32 * TILE + TILE / 2, BOARD_Y + (at / WIDTH) as i32 * TILE + TILE / 2);
+            let point = |at: i8| {
+                (
+                    grid.left + (at % WIDTH) as i32 * TILE + TILE / 2,
+                    BOARD_Y + (at / WIDTH) as i32 * TILE + TILE / 2,
+                )
+            };
             let ((fx, fy), (tx, ty)) = (point(from), point(to));
-            (lround(fx as f32 + (tx - fx) as f32 * glide), lround(fy as f32 + (ty - fy) as f32 * glide))
+            (
+                lround(fx as f32 + (tx - fx) as f32 * glide),
+                lround(fy as f32 + (ty - fy) as f32 * glide),
+            )
         };
         for i in 0..MAX_TOYS {
             let (from, to) = (game.before.toys[i], board.now.toys[i]);
             let (x, y) = place(from, to, ease(slide));
-            let turn = if from == to || slide >= 1.0 { 0.0 } else { slide * 7.0 };
-            draw_toy(g, board.kinds[i], x, y, turn, if to < from { -1 } else { 1 });
+            let turn = if from == to || slide >= 1.0 {
+                0.0
+            } else {
+                slide * 7.0
+            };
+            draw_toy(
+                g,
+                board.kinds[i],
+                x,
+                y,
+                turn,
+                if to < from { -1 } else { 1 },
+            );
         }
         let (from, to) = (game.before.cat, board.now.cat);
         let (x, y) = place(from, to, ease(step));
-        let hop = if self.board_complete_at != 0 { victory_hop(now.wrapping_sub(self.board_complete_at), 0, 1) / 2 } else { 0 };
-        self.draw_board_cat(g, x, y + TILE / 2 - 1 - hop, 0.265, step, to % WIDTH < from % WIDTH);
+        let hop = if self.board_complete_at != 0 {
+            victory_hop(now.wrapping_sub(self.board_complete_at), 0, 1) / 2
+        } else {
+            0
+        };
+        self.draw_board_cat(
+            g,
+            x,
+            y + TILE / 2 - 1 - hop,
+            0.265,
+            step,
+            to % WIDTH < from % WIDTH,
+        );
         if self.board_complete_at != 0 && slide >= 1.0 {
             let stars = self.result.score;
             let score = text!(40, "{} moves", game.moves);
@@ -922,8 +1126,14 @@ impl Ui<'_> {
             self.draw_board_text(g, "A toy is stuck!", "Tap Undo or Restart");
             return;
         }
-        let title = if self.board_blocked_until != 0 { text!(24, "Blocked!") } else { text!(24, "Level {}", game.level + 1) };
-        let hint = HINTS.iter().find(|hint| hint.0 == game.level && game.moves < 3);
+        let title = if self.board_blocked_until != 0 {
+            text!(24, "Blocked!")
+        } else {
+            text!(24, "Level {}", game.level + 1)
+        };
+        let hint = HINTS
+            .iter()
+            .find(|hint| hint.0 == game.level && game.moves < 3);
         let line = match hint {
             Some((_, hint)) => text!(40, "{}", hint),
             None => text!(40, "Moves {}   3 stars: {}", game.moves, game.goals()[0]),
@@ -947,7 +1157,10 @@ mod tests {
             let mut next = Vec::new();
             for places in layer {
                 for step in [-WIDTH, -1, 1, WIDTH] {
-                    let mut board = ToyBoard { now: places, ..*board };
+                    let mut board = ToyBoard {
+                        now: places,
+                        ..*board
+                    };
                     if !board.step(step) || from.contains_key(&board.now) {
                         continue;
                     }
@@ -973,7 +1186,12 @@ mod tests {
     fn every_level_can_be_tidied() {
         for (i, level) in LEVELS.iter().enumerate() {
             let board = ToyBoard::new(&level.rows);
-            assert_eq!(board.tiles.iter().filter(|&&tile| tile == b'.').count() as i32, board.parked().1, "level {}", i + 1);
+            assert_eq!(
+                board.tiles.iter().filter(|&&tile| tile == b'.').count() as i32,
+                board.parked().1,
+                "level {}",
+                i + 1
+            );
             let mut played = board;
             for step in level.way.bytes() {
                 assert!(!played.stuck() && !played.tidy(), "level {}", i + 1);
@@ -985,7 +1203,12 @@ mod tests {
                 }));
             }
             assert!(played.tidy(), "level {}", i + 1);
-            assert_eq!(solve(&board, 200_000).map(|steps| steps.len()), Some(level.way.len()), "level {}", i + 1);
+            assert_eq!(
+                solve(&board, 200_000).map(|steps| steps.len()),
+                Some(level.way.len()),
+                "level {}",
+                i + 1
+            );
         }
     }
 }

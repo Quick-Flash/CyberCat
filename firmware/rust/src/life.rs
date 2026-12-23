@@ -69,7 +69,14 @@ pub const TOY_LEVELS: u8 = 24;
 const TOY_ROOM: u8 = 6;
 const THREE_STAR_COINS: u8 = 5;
 /// Scores for one, two and three stars. The maze scores stars; Toy Tidy keeps them per level.
-const STAR_GOALS: [[u8; 3]; GAMES] = [[6, 12, 20], [12, 28, 45], [1, 2, 3], [0; 3], [8, 14, 24], [10, 25, 50]];
+const STAR_GOALS: [[u8; 3]; GAMES] = [
+    [6, 12, 20],
+    [12, 28, 45],
+    [1, 2, 3],
+    [0; 3],
+    [8, 14, 24],
+    [10, 25, 50],
+];
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Life {
@@ -178,11 +185,16 @@ impl Life {
     }
 }
 
-pub const HEAD: u16 =
-    1 << Outfit::Cap as u16 | 1 << Outfit::Crown as u16 | 1 << Outfit::Flower as u16 | 1 << Outfit::PartyHat as u16;
-pub const NECK: u16 =
-    1 << Outfit::Bandana as u16 | 1 << Outfit::Bow as u16 | 1 << Outfit::Scarf as u16 | 1 << Outfit::Bell as u16;
-pub const BODY: u16 = 1 << Outfit::Vest as u16 | 1 << Outfit::Raincoat as u16 | 1 << Outfit::Sweater as u16;
+pub const HEAD: u16 = 1 << Outfit::Cap as u16
+    | 1 << Outfit::Crown as u16
+    | 1 << Outfit::Flower as u16
+    | 1 << Outfit::PartyHat as u16;
+pub const NECK: u16 = 1 << Outfit::Bandana as u16
+    | 1 << Outfit::Bow as u16
+    | 1 << Outfit::Scarf as u16
+    | 1 << Outfit::Bell as u16;
+pub const BODY: u16 =
+    1 << Outfit::Vest as u16 | 1 << Outfit::Raincoat as u16 | 1 << Outfit::Sweater as u16;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BoxPrize {
@@ -217,7 +229,11 @@ pub fn civil(day: u32) -> (u32, u32, u32) {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + (month <= 2) as u32, month, doy - (153 * mp + 2) / 5 + 1)
+    (
+        yoe + era * 400 + (month <= 2) as u32,
+        month,
+        doy - (153 * mp + 2) / 5 + 1,
+    )
 }
 
 /// Whole years between two calendar days.
@@ -282,7 +298,8 @@ impl Pet {
     fn day_now(&self) -> u32 {
         let stamp = time();
         if stamp >= CLOCK_SET {
-            return ((tz::local_seconds(stamp) / 60).saturating_sub(DAY_START_MIN as u64) / 1440) as u32;
+            return ((tz::local_seconds(stamp) / 60).saturating_sub(DAY_START_MIN as u64) / 1440)
+                as u32;
         }
         self.shelter_day()
     }
@@ -338,7 +355,11 @@ impl Pet {
     /// A cat that just joined; its birth day follows from its age at the next clock check.
     pub(crate) fn meet_cat(&mut self, cat: usize) {
         self.house.life.cats[cat] = CatLife {
-            met: if time() >= CLOCK_SET { self.house.life.day } else { 0 },
+            met: if time() >= CLOCK_SET {
+                self.house.life.day
+            } else {
+                0
+            },
             ..CatLife::default()
         };
         self.update_day();
@@ -375,7 +396,13 @@ impl Pet {
         let since = ((local.hour * 60 + local.minute) as i32 - start + early).rem_euclid(1440);
         let length = (end - start).rem_euclid(1440);
         let to_day_start = (DAY_START_MIN as i32 - start).rem_euclid(1440);
-        since < early + if to_day_start == 0 { length } else { length.min(to_day_start) }
+        since
+            < early
+                + if to_day_start == 0 {
+                    length
+                } else {
+                    length.min(to_day_start)
+                }
     }
 
     /// Sleep turns into Bed one hour before the night hours.
@@ -440,7 +467,10 @@ impl Pet {
             life.pending = life.pending.saturating_add(Self::streak_coins(life.streak));
             life.card = 1;
         } else {
-            life.streak = life.streak.min(STREAK_COINS.len() as u8).saturating_sub(BAD_DAY_DROP);
+            life.streak = life
+                .streak
+                .min(STREAK_COINS.len() as u8)
+                .saturating_sub(BAD_DAY_DROP);
             life.card = 2;
         }
         self.changed();
@@ -454,11 +484,16 @@ impl Pet {
 
     /// Stars a score earns; games without goals have none.
     pub fn stars(game: u8, score: u8) -> u8 {
-        STAR_GOALS[game as usize].iter().filter(|&&goal| goal != 0 && score >= goal).count() as u8
+        STAR_GOALS[game as usize]
+            .iter()
+            .filter(|&&goal| goal != 0 && score >= goal)
+            .count() as u8
     }
 
     pub fn next_star(game: u8, score: u8) -> Option<u8> {
-        STAR_GOALS[game as usize].into_iter().find(|&goal| score < goal)
+        STAR_GOALS[game as usize]
+            .into_iter()
+            .find(|&goal| score < goal)
     }
 
     /// Keeps a best score. Returns whether it is new, and the coins for reaching three stars the first time.
@@ -468,7 +503,11 @@ impl Pet {
             return (false, 0);
         }
         self.house.life.best[game as usize] = score;
-        let coins = if Self::stars(game, score) == 3 && Self::stars(game, best) < 3 { THREE_STAR_COINS } else { 0 };
+        let coins = if Self::stars(game, score) == 3 && Self::stars(game, best) < 3 {
+            THREE_STAR_COINS
+        } else {
+            0
+        };
         self.earn(coins as u16);
         (true, coins)
     }
@@ -478,7 +517,9 @@ impl Pet {
     }
 
     pub fn toys_done(&self) -> usize {
-        (0..TOY_LEVELS).filter(|&level| self.toy_stars(level) != 0).count()
+        (0..TOY_LEVELS)
+            .filter(|&level| self.toy_stars(level) != 0)
+            .count()
     }
 
     /// Opens a Toy Tidy level, also one the player skipped to.
@@ -644,7 +685,9 @@ impl Pet {
 
     pub fn shelf_shows(&self, room: u8, find: u8) -> bool {
         self.shelf_in(room)
-            && (0..3).any(|place| self.shelf_find(place) == Some(find) && self.life().fallen != place as u8 + 1)
+            && (0..3).any(|place| {
+                self.shelf_find(place) == Some(find) && self.life().fallen != place as u8 + 1
+            })
     }
 
     /// Buys the shelf, or moves it to another room.
@@ -706,7 +749,9 @@ impl Pet {
         if self.house.life.visited {
             return None;
         }
-        let find = (0..3).filter_map(|place| self.shelf_find(place)).find(|find| OUTSIDE.contains(find))?;
+        let find = (0..3)
+            .filter_map(|place| self.shelf_find(place))
+            .find(|find| OUTSIDE.contains(find))?;
         self.house.life.visited = true;
         self.changed();
         Some(find)
@@ -734,14 +779,24 @@ impl Pet {
             self.gain_outfit(item);
         }
         let bit = 1u16 << item as u16;
-        let place = [HEAD, NECK, BODY].into_iter().find(|place| place & bit != 0).unwrap_or(0);
+        let place = [HEAD, NECK, BODY]
+            .into_iter()
+            .find(|place| place & bit != 0)
+            .unwrap_or(0);
         let cat = self.selected() as usize;
         let worn = self.house.life.cats[cat].worn;
-        let worn = if worn & bit != 0 { worn & !bit } else { worn & !place | bit };
+        let worn = if worn & bit != 0 {
+            worn & !bit
+        } else {
+            worn & !place | bit
+        };
         self.house.life.cats[cat].worn = worn;
         // Older firmware shows one of its own six items.
-        self.house.outfits[cat] =
-            (1..=Outfit::Cap as u8).rev().map(Outfit::from).find(|&o| worn & (1 << o as u16) != 0).unwrap_or(Outfit::None);
+        self.house.outfits[cat] = (1..=Outfit::Cap as u8)
+            .rev()
+            .map(Outfit::from)
+            .find(|&o| worn & (1 << o as u16) != 0)
+            .unwrap_or(Outfit::None);
         self.commit(previous)
     }
 
@@ -803,7 +858,11 @@ impl Pet {
     // ---- sick days -----------------------------------------------------
 
     pub fn illness(&self, cat: u8) -> u8 {
-        if self.sick(cat) { self.cat_life(cat).illness.max(COLD) } else { 0 }
+        if self.sick(cat) {
+            self.cat_life(cat).illness.max(COLD)
+        } else {
+            0
+        }
     }
 
     pub fn in_treatment(&self, cat: u8) -> bool {
@@ -811,7 +870,9 @@ impl Pet {
     }
 
     pub fn dose_due(&self, cat: u8) -> bool {
-        self.in_treatment(cat) && self.cat_life(cat).doses == 1 && self.house.care_minute >= self.cat_life(cat).care_at
+        self.in_treatment(cat)
+            && self.cat_life(cat).doses == 1
+            && self.house.care_minute >= self.cat_life(cat).care_at
     }
 
     /// Percent recovered and powered minutes until the next step.
@@ -847,7 +908,11 @@ impl Pet {
     /// Pays for both doses and gives the first.
     pub fn give_medicine(&mut self) -> bool {
         let cat = self.selected();
-        if !self.sick(cat) || self.in_treatment(cat) || self.needs_vet(cat) || self.coins() < MEDICINE_PRICE {
+        if !self.sick(cat)
+            || self.in_treatment(cat)
+            || self.needs_vet(cat)
+            || self.coins() < MEDICINE_PRICE
+        {
             return false;
         }
         let previous = self.house;
@@ -935,15 +1000,27 @@ impl Pet {
 }
 
 /// Follows a cat leaving: `old` gives each remaining cat's previous index.
-pub(crate) fn rehome(house: &mut Household, previous: &Household, gone: u8, old: impl Fn(u8) -> u8) {
+pub(crate) fn rehome(
+    house: &mut Household,
+    previous: &Household,
+    gone: u8,
+    old: impl Fn(u8) -> u8,
+) {
     for i in 0..MAX_CATS {
-        house.life.cats[i as usize] =
-            if i < house.count { previous.life.cats[old(i) as usize] } else { CatLife::default() };
+        house.life.cats[i as usize] = if i < house.count {
+            previous.life.cats[old(i) as usize]
+        } else {
+            CatLife::default()
+        };
         // Wishes that name another cat may now point at the wrong one.
         house.life.cats[i as usize].wish = 0;
     }
     let room = previous.life.shelf_room;
-    house.life.shelf_room = if room == gone + 1 { 1 } else { room - (room > gone + 1) as u8 };
+    house.life.shelf_room = if room == gone + 1 {
+        1
+    } else {
+        room - (room > gone + 1) as u8
+    };
 }
 
 #[cfg(test)]
@@ -984,7 +1061,10 @@ mod tests {
         assert_eq!((pet.life().pending, pet.life().card), (0, 0));
 
         pet.report_day(today - 2, false);
-        assert_eq!((pet.life().streak, pet.life().pending, pet.life().card), (2, 0, 2));
+        assert_eq!(
+            (pet.life().streak, pet.life().pending, pet.life().card),
+            (2, 0, 2)
+        );
         pet.report_day(today - 2, true); // same day again
         pet.report_day(today - 5, true); // older day
         pet.report_day(today + 2, true); // not over yet
@@ -1006,7 +1086,10 @@ mod tests {
         assert_eq!(pet.finish_toy_level(0, 3), 1);
         assert_eq!((pet.toys_done(), pet.life().toy_open), (6, 6));
         pet.finish_toy_level(TOY_LEVELS - 1, 3);
-        assert_eq!((pet.toy_stars(TOY_LEVELS - 1), pet.life().toy_open), (3, TOY_LEVELS - 1));
+        assert_eq!(
+            (pet.toy_stars(TOY_LEVELS - 1), pet.life().toy_open),
+            (3, TOY_LEVELS - 1)
+        );
     }
 
     #[test]
@@ -1154,12 +1237,18 @@ mod tests {
         for item in [Outfit::Sweater, Outfit::Scarf, Outfit::Flower] {
             assert!(pet.toggle_outfit(item));
         }
-        assert_eq!((pet.worn(0), pet.house.outfits[0], pet.coins()), (0, Outfit::None, coins));
+        assert_eq!(
+            (pet.worn(0), pet.house.outfits[0], pet.coins()),
+            (0, Outfit::None, coins)
+        );
         let house = pet.house;
         let mut again = Pet::new();
         again.begin(Some(house));
         assert_eq!(again.worn(0), 0);
-        assert!(!again.toggle_outfit(Outfit::Crown), "the crown is only found");
+        assert!(
+            !again.toggle_outfit(Outfit::Crown),
+            "the crown is only found"
+        );
 
         // Saved before clothes could stack.
         let mut old = house;
@@ -1174,7 +1263,15 @@ mod tests {
     fn birthdays_wait_until_held() {
         let mut pet = pet();
         let day = pet.life().day;
-        for (age, party) in [(29, None), (30, Some(1)), (181, Some(1)), (182, Some(2)), (364, Some(2)), (365, Some(3)), (731, Some(4))] {
+        for (age, party) in [
+            (29, None),
+            (30, Some(1)),
+            (181, Some(1)),
+            (182, Some(2)),
+            (364, Some(2)),
+            (365, Some(3)),
+            (731, Some(4)),
+        ] {
             let cat = &mut pet.house.life.cats[0];
             (cat.born, cat.met) = (day - age, day - age);
             assert_eq!(pet.party_due(0), party.map(Party::Birthday), "age {age}");
@@ -1223,7 +1320,7 @@ mod tests {
         assert!(pet.sick(0));
         pass(&mut pet, 1);
         assert!(!pet.sick(0));
-        assert_eq!(pet.coins(), 100 - MEDICINE_PRICE as u16);
+        assert_eq!(pet.coins(), 100 - MEDICINE_PRICE);
 
         let next = pet.house.next_illness[0];
         assert!((14 * 1440..=21 * 1440).contains(&(next - pet.house.care_minute)));
@@ -1238,7 +1335,10 @@ mod tests {
 
     #[test]
     fn rehoming_moves_each_cats_life_and_the_shelf() {
-        let mut previous = Household { count: 3, ..Household::default() };
+        let mut previous = Household {
+            count: 3,
+            ..Household::default()
+        };
         for (i, cat) in previous.life.cats.iter_mut().enumerate() {
             cat.trick = i as u8 + 1;
             cat.wish = 3;
@@ -1265,14 +1365,18 @@ mod tests {
                 pet.report_day(pet.life().day - 1, random(100) < good);
                 pet.collect();
                 pet.open_box(random(100));
-                (0..games).for_each(|game| drop(pet.first_play(game)));
+                for game in 0..games {
+                    pet.first_play(game);
+                }
                 (0..wins).for_each(|_| pet.earn(3));
-                (0..whims).for_each(|_| drop(pet.grant_whim(0)));
+                for _ in 0..whims {
+                    pet.grant_whim(0);
+                }
                 for _ in 0..wishes {
                     pet.make_wish(0, 1, 0, false);
                     pet.grant_wish(0);
                 }
-                let meals = 2 * crate::pet::MEAL_PRICE as u16;
+                let meals = 2 * crate::pet::MEAL_PRICE;
                 pet.house.coins = pet.house.coins.saturating_sub(meals);
                 if pet.coins() >= 240 + 450 {
                     return day;
@@ -1285,6 +1389,9 @@ mod tests {
         let casual = average(&|| days(80, 3, 3, 3, 2));
         let devoted = average(&|| days(95, 6, 6, 5, 4));
         println!("casual {casual:.1} days, devoted {devoted:.1} days");
-        assert!((24.0..38.0).contains(&casual) && (9.0..16.0).contains(&devoted), "{casual} {devoted}");
+        assert!(
+            (24.0..38.0).contains(&casual) && (9.0..16.0).contains(&devoted),
+            "{casual} {devoted}"
+        );
     }
 }

@@ -1,4 +1,3 @@
-#![cfg_attr(not(target_os = "android"), allow(dead_code))]
 //! GitHub prerelease selection and bounded, checksum-verified APK downloads.
 //! Ported from Roamlog (`~/dev/traveler/src/updates.rs`).
 use serde::Deserialize;
@@ -121,7 +120,11 @@ fn select(bytes: &[u8], current: u64) -> Result<Option<Update>, String> {
         .max_by_key(|u| u.code))
 }
 
-fn copy_verified(mut reader: impl Read, mut writer: impl Write, update: &Update) -> Result<(), String> {
+fn copy_verified(
+    mut reader: impl Read,
+    mut writer: impl Write,
+    update: &Update,
+) -> Result<(), String> {
     let mut hash = Sha256::new();
     let mut count = 0u64;
     let mut buf = [0u8; 65536];
@@ -203,7 +206,12 @@ mod tests {
         let tag = entry["tag_name"].as_str().unwrap().to_owned();
         let assets = entry["assets"].as_array_mut().unwrap();
         assets.clear();
-        for name in ["cybercat-board3.bin", "cybercat-board3.manifest", "recovery-board3.bin", "recovery-board3.manifest"] {
+        for name in [
+            "cybercat-board3.bin",
+            "cybercat-board3.manifest",
+            "recovery-board3.bin",
+            "recovery-board3.manifest",
+        ] {
             assets.push(json!({"name":name,"state":"uploaded","browser_download_url":format!("{REPO}/releases/download/{tag}/{name}"),"digest":format!("sha256:{}","a".repeat(64)),"size":112}));
         }
         let bytes = serde_json::to_vec(&vec![entry]).unwrap();
@@ -233,23 +241,82 @@ pub fn latest_firmware(current: u64, board: u8) -> Result<Option<FirmwareUpdate>
     select_firmware(&release_list()?, current, board)
 }
 
-fn select_firmware(bytes: &[u8], current: u64, board: u8) -> Result<Option<FirmwareUpdate>, String> {
-    let board_name = match board { 1 => "1", 2 => "2", 3 => "3", 4 => "1-ili9341", _ => return Ok(None) };
+fn select_firmware(
+    bytes: &[u8],
+    current: u64,
+    board: u8,
+) -> Result<Option<FirmwareUpdate>, String> {
+    let board_name = match board {
+        1 => "1",
+        2 => "2",
+        3 => "3",
+        4 => "1-ili9341",
+        _ => return Ok(None),
+    };
     let releases: Vec<Release> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     let image_name = format!("cybercat-board{board_name}.bin");
     let manifest_name = format!("cybercat-board{board_name}.manifest");
-    Ok(releases.into_iter().filter_map(|release| {
-        if release.draft || !release.prerelease || !release.tag_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return None; }
-        let code = release.tag_name.strip_prefix("nightly-")?.split('-').next()?.parse::<u64>().ok()?;
-        if code <= current || code > 2_100_000_000 { return None; }
-        let asset = |name: &str, max: u64| {
-            let a = release.assets.iter().find(|a| a.name == name && a.state == "uploaded")?;
-            let digest = a.digest.as_ref()?.strip_prefix("sha256:")?.to_ascii_lowercase();
-            if a.size == 0 || a.size > max || digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) || a.browser_download_url != format!("{REPO}/releases/download/{}/{name}", release.tag_name) { return None; }
-            Some(Update { code, tag: release.tag_name.clone(), notes: String::new(), url: a.browser_download_url.clone(), digest, size: a.size })
-        };
-        Some(FirmwareUpdate { code, image: asset(&image_name, 4*1024*1024)?, manifest: asset(&manifest_name, 112)?, recovery: asset(&format!("recovery-board{board_name}.manifest"), 112).zip(asset(&format!("recovery-board{board_name}.bin"), 1024*1024)) })
-    }).max_by_key(|u| u.code))
+    Ok(releases
+        .into_iter()
+        .filter_map(|release| {
+            if release.draft
+                || !release.prerelease
+                || !release
+                    .tag_name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            {
+                return None;
+            }
+            let code = release
+                .tag_name
+                .strip_prefix("nightly-")?
+                .split('-')
+                .next()?
+                .parse::<u64>()
+                .ok()?;
+            if code <= current || code > 2_100_000_000 {
+                return None;
+            }
+            let asset = |name: &str, max: u64| {
+                let a = release
+                    .assets
+                    .iter()
+                    .find(|a| a.name == name && a.state == "uploaded")?;
+                let digest = a
+                    .digest
+                    .as_ref()?
+                    .strip_prefix("sha256:")?
+                    .to_ascii_lowercase();
+                if a.size == 0
+                    || a.size > max
+                    || digest.len() != 64
+                    || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+                    || a.browser_download_url
+                        != format!("{REPO}/releases/download/{}/{name}", release.tag_name)
+                {
+                    return None;
+                }
+                Some(Update {
+                    code,
+                    tag: release.tag_name.clone(),
+                    notes: String::new(),
+                    url: a.browser_download_url.clone(),
+                    digest,
+                    size: a.size,
+                })
+            };
+            Some(FirmwareUpdate {
+                code,
+                image: asset(&image_name, 4 * 1024 * 1024)?,
+                manifest: asset(&manifest_name, 112)?,
+                recovery: asset(&format!("recovery-board{board_name}.manifest"), 112).zip(asset(
+                    &format!("recovery-board{board_name}.bin"),
+                    1024 * 1024,
+                )),
+            })
+        })
+        .max_by_key(|u| u.code))
 }
 
 pub fn download_firmware(update: &FirmwareUpdate, directory: &Path) -> Result<PathBuf, String> {
@@ -257,7 +324,11 @@ pub fn download_firmware(update: &FirmwareUpdate, directory: &Path) -> Result<Pa
     let path = directory.join("cybercat-firmware.bin");
     let mut output = fs::File::create(&path).map_err(|e| e.to_string())?;
     for asset in [&update.manifest, &update.image] {
-        let mut response = agent(120).get(&asset.url).header("User-Agent", "CyberCat-updater").call().map_err(|e| e.to_string())?;
+        let mut response = agent(120)
+            .get(&asset.url)
+            .header("User-Agent", "CyberCat-updater")
+            .call()
+            .map_err(|e| e.to_string())?;
         copy_verified(response.body_mut().as_reader(), &mut output, asset)?;
     }
     output.sync_all().map_err(|e| e.to_string())?;
@@ -266,11 +337,20 @@ pub fn download_firmware(update: &FirmwareUpdate, directory: &Path) -> Result<Pa
 
 #[cfg(target_os = "android")]
 pub fn install_recovery(update: &FirmwareUpdate, address: &str, token: &str) -> Result<(), String> {
-    let (manifest, image) = update.recovery.as_ref().ok_or("Recovery release unavailable")?;
-    if token.len() != 16 { return Err("Pair CyberCat before updating recovery".into()); }
+    let (manifest, image) = update
+        .recovery
+        .as_ref()
+        .ok_or("Recovery release unavailable")?;
+    if token.len() != 16 {
+        return Err("Pair CyberCat before updating recovery".into());
+    }
     let mut bundle = token.as_bytes().to_vec();
     for asset in [manifest, image] {
-        let mut response = agent(120).get(&asset.url).header("User-Agent", "CyberCat-updater").call().map_err(|e| e.to_string())?;
+        let mut response = agent(120)
+            .get(&asset.url)
+            .header("User-Agent", "CyberCat-updater")
+            .call()
+            .map_err(|e| e.to_string())?;
         copy_verified(response.body_mut().as_reader(), &mut bundle, asset)?;
     }
     let host = url_for_device(address)?;
@@ -279,7 +359,8 @@ pub fn install_recovery(update: &FirmwareUpdate, address: &str, token: &str) -> 
         .timeout_connect(Some(Duration::from_secs(15)))
         .build()
         .into();
-    local.post(format!("http://{host}/recovery-update"))
+    local
+        .post(format!("http://{host}/recovery-update"))
         .send(bundle.as_slice())
         .map_err(|e| format!("Recovery update failed: {e}"))?;
     Ok(())
@@ -287,7 +368,20 @@ pub fn install_recovery(update: &FirmwareUpdate, address: &str, token: &str) -> 
 
 #[cfg(target_os = "android")]
 fn url_for_device(address: &str) -> Result<String, String> {
-    let host = address.trim().trim_start_matches("http://").trim_start_matches("https://").trim_end_matches('/').split(':').next().unwrap_or("");
-    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') { return Err("Invalid board address".into()); }
+    let host = address
+        .trim()
+        .trim_start_matches("http://")
+        .trim_start_matches("https://")
+        .trim_end_matches('/')
+        .split(':')
+        .next()
+        .unwrap_or("");
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
+        return Err("Invalid board address".into());
+    }
     Ok(host.to_owned())
 }

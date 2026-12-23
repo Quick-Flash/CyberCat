@@ -72,30 +72,30 @@ impl Panel {
         if crate::board::ILI9341 {
             self.init_ili9341();
         } else {
-        for (cmd, args) in [
-            (0xb7, &[0x35][..]),
-            (0xbb, &[0x28]),
-            (0xc0, &[0x0c]),
-            (0xc2, &[1, 0xff]),
-            (0xc3, &[0x10]),
-            (0xc4, &[0x20]),
-            (0xd0, &[0xa4, 0xa1]),
-            (0xb0, &[0, 0xc0]),
-            (
-                0xe0,
-                &[
-                    0xd0, 0, 2, 7, 0x0a, 0x28, 0x32, 0x44, 0x42, 6, 0x0e, 0x12, 0x14, 0x17,
-                ],
-            ),
-            (
-                0xe1,
-                &[
-                    0xd0, 0, 2, 7, 0x0a, 0x28, 0x31, 0x54, 0x47, 0x0e, 0x1c, 0x17, 0x1b, 0x1e,
-                ],
-            ),
-        ] {
-            self.command(cmd, args);
-        }
+            for (cmd, args) in [
+                (0xb7, &[0x35][..]),
+                (0xbb, &[0x28]),
+                (0xc0, &[0x0c]),
+                (0xc2, &[1, 0xff]),
+                (0xc3, &[0x10]),
+                (0xc4, &[0x20]),
+                (0xd0, &[0xa4, 0xa1]),
+                (0xb0, &[0, 0xc0]),
+                (
+                    0xe0,
+                    &[
+                        0xd0, 0, 2, 7, 0x0a, 0x28, 0x32, 0x44, 0x42, 6, 0x0e, 0x12, 0x14, 0x17,
+                    ],
+                ),
+                (
+                    0xe1,
+                    &[
+                        0xd0, 0, 2, 7, 0x0a, 0x28, 0x31, 0x54, 0x47, 0x0e, 0x1c, 0x17, 0x1b, 0x1e,
+                    ],
+                ),
+            ] {
+                self.command(cmd, args);
+            }
         }
         self.command(0x11, &[]);
         Timer::after_millis(130).await;
@@ -114,14 +114,31 @@ impl Panel {
             (0xed, &[0x64, 3, 0x12, 0x81]),
             (0xe8, &[0x85, 0, 0x78]),
             (0xcb, &[0x39, 0x2c, 0, 0x34, 2]),
-            (0xf7, &[0x20]), (0xea, &[0, 0]),
-            (0xc0, &[0x23]), (0xc1, &[0x10]),
-            (0xc5, &[0x3e, 0x28]), (0xc7, &[0x86]),
-            (0xb1, &[0, 0x13]), (0xf2, &[0]), (0x26, &[1]),
-            (0xe0, &[0x0f, 0x31, 0x2b, 0x0c, 0x0e, 8, 0x4e, 0xf1, 0x37, 7, 0x10, 3, 0x0e, 9, 0]),
-            (0xe1, &[0, 0x0e, 0x14, 3, 0x11, 7, 0x31, 0xc1, 0x48, 8, 0x0f, 0x0c, 0x31, 0x36, 0x0f]),
+            (0xf7, &[0x20]),
+            (0xea, &[0, 0]),
+            (0xc0, &[0x23]),
+            (0xc1, &[0x10]),
+            (0xc5, &[0x3e, 0x28]),
+            (0xc7, &[0x86]),
+            (0xb1, &[0, 0x13]),
+            (0xf2, &[0]),
+            (0x26, &[1]),
+            (
+                0xe0,
+                &[
+                    0x0f, 0x31, 0x2b, 0x0c, 0x0e, 8, 0x4e, 0xf1, 0x37, 7, 0x10, 3, 0x0e, 9, 0,
+                ],
+            ),
+            (
+                0xe1,
+                &[
+                    0, 0x0e, 0x14, 3, 0x11, 7, 0x31, 0xc1, 0x48, 8, 0x0f, 0x0c, 0x31, 0x36, 0x0f,
+                ],
+            ),
             (0xb6, &[8, 0xc2, 0x27]),
-        ] { self.command(command, args); }
+        ] {
+            self.command(command, args);
+        }
     }
 
     fn command(&mut self, cmd: u8, args: &[u8]) {
@@ -147,17 +164,30 @@ impl Panel {
     }
 
     #[cfg(feature = "board1")]
-    pub fn attach_touch(&mut self, cs: esp_hal::peripherals::GPIO33<'static>, irq: esp_hal::peripherals::GPIO36<'static>) {
-        self.touch_cs = Some(Output::new(cs, esp_hal::gpio::Level::High, Default::default()));
+    pub fn attach_touch(
+        &mut self,
+        cs: esp_hal::peripherals::GPIO33<'static>,
+        irq: esp_hal::peripherals::GPIO36<'static>,
+    ) {
+        self.touch_cs = Some(Output::new(
+            cs,
+            esp_hal::gpio::Level::High,
+            Default::default(),
+        ));
         self.touch_irq = Some(esp_hal::gpio::Input::new(irq, Default::default()));
     }
 
     #[cfg(feature = "board1")]
     pub fn sample_touch(&mut self) -> Option<(i16, i16)> {
-        if !self.touch_irq.as_ref()?.is_low() { return None; }
+        if !self.touch_irq.as_ref()?.is_low() {
+            return None;
+        }
         self.flush();
         let mut bytes = [0; 23];
-        for pair in bytes[..20].chunks_exact_mut(4) { pair[0] = 0x91; pair[2] = 0xd1; }
+        for pair in bytes[..20].as_chunks_mut::<4>().0 {
+            pair[0] = 0x91;
+            pair[2] = 0xd1;
+        }
         bytes[20] = 0x80;
         let spi = &mut self.bus.as_mut().unwrap().0;
         spi.apply_config(&config(1)).unwrap();
@@ -165,7 +195,8 @@ impl Panel {
         cs.set_low();
         let result = spi.transfer_in_place(&mut bytes);
         cs.set_high();
-        spi.apply_config(&config(crate::board::DISPLAY_MHZ)).unwrap();
+        spi.apply_config(&config(crate::board::DISPLAY_MHZ))
+            .unwrap();
         result.ok()?;
         decode_touch(&bytes)
     }
@@ -235,10 +266,11 @@ pub fn decode_touch(data: &[u8; 23]) -> Option<(i16, i16)> {
     let mut xs = [0; 5];
     let mut ys = [0; 5];
     for i in 0..5 {
-        ys[i] = (u16::from_be_bytes([data[4*i+1], data[4*i+2]]) >> 3 & 0xfff) as i16;
-        xs[i] = (u16::from_be_bytes([data[4*i+3], data[4*i+4]]) >> 3 & 0xfff) as i16;
+        ys[i] = (u16::from_be_bytes([data[4 * i + 1], data[4 * i + 2]]) >> 3 & 0xfff) as i16;
+        xs[i] = (u16::from_be_bytes([data[4 * i + 3], data[4 * i + 4]]) >> 3 & 0xfff) as i16;
     }
-    xs.sort_unstable(); ys.sort_unstable();
+    xs.sort_unstable();
+    ys.sort_unstable();
     let point = (xs[2], ys[2]);
     ((128..=3968).contains(&point.0) && (128..=3968).contains(&point.1)).then_some(point)
 }

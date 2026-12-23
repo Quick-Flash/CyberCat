@@ -63,8 +63,7 @@ for _ in range(int(sys.argv[2]) // 6):
     elif k == 3: print(f"heart {x()} {y()} {rng.randrange(2, 12)} {c()}")
     elif k == 4: print(f"fish {x()} {y()} {rng.randrange(4, 30)} {c()}")
     elif k == 5: print(f"ball {x()} {y()} {rng.randrange(2, 14)} {c()}")
-    elif k == 6: print(f"bolt {x()} {y()} {rng.randrange(2, 20)} {c()}")
-    elif k == 7: print(f"moon {x()} {y()} {rng.randrange(2, 20)} {c()} {c()}")
+    elif k in (6, 7): print(f"moon {x()} {y()} {rng.randrange(2, 20)} {c()} {c()}")
     elif k == 8: print(f"bowl {x()} {y()} {rng.randrange(4)}")
     else:
         if rng.randrange(2): print(f"clip {x()} {y()} {rng.randrange(0, 260)} {rng.randrange(0, 340)}")

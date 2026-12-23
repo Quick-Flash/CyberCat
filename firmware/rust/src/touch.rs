@@ -17,6 +17,7 @@ use esp_hal::{
 
 pub type Point = (i16, i16);
 
+#[cfg_attr(feature = "board1", allow(dead_code))] // that board reads touch through the panel bus
 #[derive(Clone, Copy)]
 pub struct Sample {
     pub raw: Option<Point>,
@@ -49,7 +50,10 @@ pub async fn sample(
     let irq = Input::new(irq, InputConfig::default());
     let mut pressed = false;
     let mut stable = 0;
-    esp_println::println!("Touch sampler initialized on {:?}", esp_hal::system::Cpu::current());
+    esp_println::println!(
+        "Touch sampler initialized on {:?}",
+        esp_hal::system::Cpu::current()
+    );
     // make_send().spawn() proves this future is Send. SPI3 uses blocking
     // transfers, so after initialization either worker can sample input.
     unsafe { embassy_executor::raw::release_boot_pin().await };
@@ -58,7 +62,7 @@ pub async fn sample(
         let mut raw = None;
         if irq.is_low() {
             let mut data = [0u8; 23];
-            for pair in data[..20].chunks_exact_mut(4) {
+            for pair in data[..20].as_chunks_mut::<4>().0 {
                 pair[0] = 0x91; // Y
                 pair[2] = 0xd1; // X
             }

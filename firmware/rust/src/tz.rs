@@ -47,5 +47,9 @@ pub fn local_seconds(utc: u32) -> u64 {
 
 pub fn local(utc: u32) -> Local {
     let of_day = (local_seconds(utc) % 86_400) as u32;
-    Local { hour: of_day / 3600, minute: of_day / 60 % 60, second: of_day % 60 }
+    Local {
+        hour: of_day / 3600,
+        minute: of_day / 60 % 60,
+        second: of_day % 60,
+    }
 }

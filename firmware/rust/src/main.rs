@@ -1,7 +1,7 @@
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
-#![cfg_attr(target_arch = "xtensa", feature(core_float_math))]
+#![cfg_attr(feature = "room-e32r24p", feature(core_float_math))]
 
 #[cfg(feature = "room-e32r24p")]
 extern crate alloc;
@@ -11,6 +11,8 @@ mod art;
 #[cfg(feature = "room-e32r24p")]
 mod ble_gatt;
 #[cfg(feature = "room-e32r24p")]
+mod board;
+#[cfg(feature = "room-e32r24p")]
 mod clock;
 #[cfg(feature = "room-e32r24p")]
 mod companion;
@@ -18,19 +20,22 @@ mod companion;
 mod demo;
 #[cfg(all(feature = "radio-probe", not(feature = "room-e32r24p")))]
 mod dma_probe;
+// Its measurements are read only by the scheduler workload, which the room build leaves out.
+#[cfg_attr(feature = "room-e32r24p", allow(dead_code))]
 mod executor;
-mod board;
 #[cfg(feature = "room-e32r24p")]
 mod ota;
 #[cfg(feature = "room-e32r24p")]
-mod update_manifest;
-#[cfg(feature = "room-e32r24p")]
 mod recovery_update;
 #[cfg(feature = "room-e32r24p")]
+mod update_manifest;
+#[cfg(feature = "room-e32r24p")]
+#[rustfmt::skip] // generated
 mod fonts;
 #[cfg(feature = "room-e32r24p")]
 mod gfx;
 #[cfg(feature = "room-e32r24p")]
+#[rustfmt::skip] // generated
 mod icons;
 #[cfg(feature = "room-e32r24p")]
 mod life;
@@ -43,9 +48,11 @@ mod pet;
 #[cfg(any(feature = "radio-probe", feature = "network-services"))]
 mod radio;
 #[cfg(feature = "room-e32r24p")]
-mod setup_dhcp;
-#[cfg(feature = "room-e32r24p")]
 mod save;
+#[cfg(feature = "room-e32r24p")]
+mod setup_dhcp;
+// Its measurements are read only by the scheduler workload, which the room build leaves out.
+#[cfg_attr(feature = "room-e32r24p", allow(dead_code))]
 mod stack;
 #[cfg(feature = "room-e32r24p")]
 mod sys;
@@ -182,7 +189,10 @@ fn main() -> ! {
         PRO_EXECUTOR.init(Executor::new_for_core(core::ptr::null_mut(), 0)),
         0,
         |spawner| {
-            #[cfg(all(not(feature = "room-e32r24p"), any(feature = "radio-probe", feature = "network-services")))]
+            #[cfg(all(
+                not(feature = "room-e32r24p"),
+                any(feature = "radio-probe", feature = "network-services")
+            ))]
             spawner.spawn(radio::run(peripherals.WIFI, peripherals.BT).unwrap());
             #[cfg(all(feature = "radio-probe", not(feature = "room-e32r24p")))]
             spawner.spawn(
@@ -224,9 +234,11 @@ fn main() -> ! {
                         panel,
                         peripherals.LEDC,
                         backlight,
-                        red,
-                        peripherals.GPIO16,
-                        peripherals.GPIO17,
+                        [
+                            red,
+                            peripherals.GPIO16.degrade(),
+                            peripherals.GPIO17.degrade(),
+                        ],
                         peripherals.FLASH,
                         serial,
                     )
@@ -245,7 +257,7 @@ fn main() -> ! {
 fn run_app(start: impl FnOnce(embassy_executor::Spawner)) {
     println!("Embassy worker on {:?}", Cpu::current());
     executor::run(
-        APP_EXECUTOR.init(Executor::new_for_core(1 as *mut (), 1)),
+        APP_EXECUTOR.init(Executor::new_for_core(core::ptr::dangling_mut::<()>(), 1)),
         1,
         start,
     );

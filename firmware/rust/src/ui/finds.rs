@@ -5,12 +5,42 @@ use super::*;
 use crate::life;
 
 pub(super) const FIND_NAMES: [&str; life::FIND_COUNT as usize] = [
-    "Mouse", "Yarn", "Sock", "Bell", "Spring", "Cork", "Paper", "Ribbon", "Leaf", "Shell", "Acorn", "Flower",
-    "Pebble", "Pine cone", "Button", "Key", "Marble", "Spool", "Stamp", "Spoon", "Crown", "Globe", "Star", "Goldie",
+    "Mouse",
+    "Yarn",
+    "Sock",
+    "Bell",
+    "Spring",
+    "Cork",
+    "Paper",
+    "Ribbon",
+    "Leaf",
+    "Shell",
+    "Acorn",
+    "Flower",
+    "Pebble",
+    "Pine cone",
+    "Button",
+    "Key",
+    "Marble",
+    "Spool",
+    "Stamp",
+    "Spoon",
+    "Crown",
+    "Globe",
+    "Star",
+    "Goldie",
 ];
 /// "Miso loves ..."
-pub(super) const TOY_LOVES: [&str; life::TOY_COUNT as usize] =
-    ["toy mice!", "yarn!", "odd socks!", "bells!", "springs!", "corks!", "paper balls!", "ribbons!"];
+pub(super) const TOY_LOVES: [&str; life::TOY_COUNT as usize] = [
+    "toy mice!",
+    "yarn!",
+    "odd socks!",
+    "bells!",
+    "springs!",
+    "corks!",
+    "paper balls!",
+    "ribbons!",
+];
 pub(super) const SHELF_W: i32 = 81;
 pub(super) const SHELF_Y: i32 = 92;
 
@@ -84,7 +114,15 @@ pub(super) fn draw_find(g: &mut Gfx, find: u8, x: i32, y: i32) {
         }
         7 => {
             for side in [-1, 1] {
-                g.fill_triangle(x, y - 2, x + side * 13, y - 10, x + side * 13, y + 5, theme::PLAY);
+                g.fill_triangle(
+                    x,
+                    y - 2,
+                    x + side * 13,
+                    y - 10,
+                    x + side * 13,
+                    y + 5,
+                    theme::PLAY,
+                );
                 g.draw_wide_line(x, y, x + side * 6, y + 11, 1.8, theme::PLAY);
             }
             g.fill_circle(x, y - 2, 4, rgb(170, 40, 56));
@@ -113,7 +151,12 @@ pub(super) fn draw_find(g: &mut Gfx, find: u8, x: i32, y: i32) {
         11 => {
             for k in 0..5 {
                 let angle = k as f32 * 2.0 * PI / 5.0 - PI / 2.0;
-                g.fill_circle(x + lround(cosf(angle) * 7.0), y + lround(sinf(angle) * 7.0), 5, rgb(250, 150, 176));
+                g.fill_circle(
+                    x + lround(cosf(angle) * 7.0),
+                    y + lround(sinf(angle) * 7.0),
+                    5,
+                    rgb(250, 150, 176),
+                );
             }
             g.fill_circle(x, y, 4, GOLD);
         }
@@ -212,12 +255,28 @@ pub(super) fn garment(g: &mut Gfx, outfit: Outfit, x: i32, y: i32) {
         Outfit::None => {}
         Outfit::Bandana => {
             g.draw_wide_line(x - 16, y - 7, x + 16, y - 7, 3.0, rgb(57, 144, 166));
-            g.fill_triangle(x - 12, y - 5, x + 12, y - 5, x + 2, y + 11, rgb(74, 177, 192));
+            g.fill_triangle(
+                x - 12,
+                y - 5,
+                x + 12,
+                y - 5,
+                x + 2,
+                y + 11,
+                rgb(74, 177, 192),
+            );
             g.fill_circle(x + 1, y, 1, pal::PAPER);
         }
         Outfit::Bow => {
             for side in [-1, 1] {
-                g.fill_triangle(x, y, x + side * 15, y - 9, x + side * 15, y + 9, rgb(197, 65, 117));
+                g.fill_triangle(
+                    x,
+                    y,
+                    x + side * 15,
+                    y - 9,
+                    x + side * 15,
+                    y + 9,
+                    rgb(197, 65, 117),
+                );
             }
             g.fill_circle(x, y, 4, rgb(246, 130, 169));
         }
@@ -270,7 +329,15 @@ pub(super) fn garment(g: &mut Gfx, outfit: Outfit, x: i32, y: i32) {
         }
         Outfit::Flower => draw_find(g, 11, x, y),
         Outfit::PartyHat => {
-            g.fill_triangle(x - 12, y + 11, x + 12, y + 11, x, y - 12, rgb(108, 128, 230));
+            g.fill_triangle(
+                x - 12,
+                y + 11,
+                x + 12,
+                y + 11,
+                x,
+                y - 12,
+                rgb(108, 128, 230),
+            );
             g.fill_triangle(x - 9, y + 5, x + 6, y, x + 9, y + 5, GOLD);
             g.fill_rect(x - 12, y + 9, 25, 4, theme::PLAY);
             g.fill_circle(x, y - 12, 4, theme::PLAY);
@@ -309,7 +376,15 @@ fn draw_bowl(g: &mut Gfx, x: i32, y: i32, seconds: f32) {
     g.fill_ellipse(x, y - 21, 9, 2, pal::WHITE);
     let fish = x + lround(sinf(seconds * 1.4) * 4.0);
     let d = if cosf(seconds * 1.4) > 0.0 { 1 } else { -1 };
-    g.fill_triangle(fish - 4 * d, y - 11, fish - 9 * d, y - 15, fish - 9 * d, y - 7, GOLD_DARK);
+    g.fill_triangle(
+        fish - 4 * d,
+        y - 11,
+        fish - 9 * d,
+        y - 15,
+        fish - 9 * d,
+        y - 7,
+        GOLD_DARK,
+    );
     g.fill_ellipse(fish, y - 11, 5, 3, GOLD);
     g.draw_pixel(fish + 3 * d, y - 12, pal::INK);
     g.fill_ellipse(x, y - 3, 8, 2, rgb(214, 178, 124));
@@ -323,7 +398,9 @@ pub(super) fn draw_shelf(g: &mut Gfx, x: i32, y: i32, pet: &Pet, seconds: f32) {
     g.fill_round_rect(x, y, SHELF_W, 6, 2, edge);
     g.fill_round_rect(x, y, SHELF_W, 4, 2, wood);
     for place in 0..3 {
-        let Some(find) = pet.shelf_find(place) else { continue };
+        let Some(find) = pet.shelf_find(place) else {
+            continue;
+        };
         if pet.life().fallen == place as u8 + 1 {
             continue;
         }
@@ -342,16 +419,29 @@ pub(super) fn draw_find_tile(g: &mut Gfx, pet: &Pet, find: u8, x: i32, y: i32) {
     if rare {
         g.fill_round_rect(x - 1, y - 1, 58, 72, 10, GOLD);
     }
-    g.fill_round_rect(x + inset, y + inset, 56 - 2 * inset, 70 - 2 * inset, 9, if owned { deck::TILE } else { deck::EMPTY });
+    g.fill_round_rect(
+        x + inset,
+        y + inset,
+        56 - 2 * inset,
+        70 - 2 * inset,
+        9,
+        if owned { deck::TILE } else { deck::EMPTY },
+    );
     let (middle, art_y) = (x + 28, y + 28);
     if owned {
         draw_find(g, find, middle, art_y);
         let name = FIND_NAMES[find as usize];
         g.set_font(Font::Font2);
-        let font = if g.text_width(name) > 54 { Font::Font0 } else { Font::Font2 };
+        let font = if g.text_width(name) > 54 {
+            Font::Font0
+        } else {
+            Font::Font2
+        };
         center(g, font, pal::INK, name, middle, y + 57);
     } else if rare {
-        g.silhouette(middle - 20, art_y - 18, 40, 36, rgb(150, 136, 166), |g| draw_find(g, find, 20, 18));
+        g.silhouette(middle - 20, art_y - 18, 40, 36, rgb(150, 136, 166), |g| {
+            draw_find(g, find, 20, 18)
+        });
         center(g, Font::Font2, deck::MUTED, "Rare", middle, y + 57);
     } else {
         center(g, Font::SansBold18, rgb(134, 120, 152), "?", middle, y + 35);

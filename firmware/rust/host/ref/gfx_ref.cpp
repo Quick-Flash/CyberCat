@@ -74,7 +74,6 @@ int main(int argc, char** argv) {
     else if (!strcmp(op, "heart") && sscanf(line, "%*s %d %d %d %u", &a, &b, &c, &color) == 4) drawHeart(g, a, b, c, color);
     else if (!strcmp(op, "fish") && sscanf(line, "%*s %d %d %d %u", &a, &b, &c, &color) == 4) drawFish(g, a, b, c, color);
     else if (!strcmp(op, "ball") && sscanf(line, "%*s %d %d %d %u", &a, &b, &c, &color) == 4) drawBall(g, a, b, c, color);
-    else if (!strcmp(op, "bolt") && sscanf(line, "%*s %d %d %d %u", &a, &b, &c, &color) == 4) drawBolt(g, a, b, c, color);
     else if (!strcmp(op, "moon") && sscanf(line, "%*s %d %d %d %u %d", &a, &b, &c, &color, &d) == 5) drawMoon(g, a, b, c, color, d);
     else if (!strcmp(op, "bowl") && sscanf(line, "%*s %d %d %d", &a, &b, &c) == 3) drawBowl(g, a, b, c);
     else if (!strcmp(op, "aaline") && sscanf(line, "%*s %d %d %d %d %f %u", &a, &b, &c, &d, &p, &color) == 6) wideLine(g, a, b, c, d, p, color);

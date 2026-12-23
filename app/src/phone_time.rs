@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 /// Smaller steps up to an hour, larger ones above it.
 fn less(minutes: u32) -> u32 {
-    minutes.saturating_sub(if minutes <= 60 { 5 } else { 15 }).max(5)
+    minutes
+        .saturating_sub(if minutes <= 60 { 5 } else { 15 })
+        .max(5)
 }
 
 fn more(minutes: u32) -> u32 {
@@ -14,27 +16,57 @@ fn more(minutes: u32) -> u32 {
 }
 
 fn minutes(count: u32) -> String {
-    if count == 1 { "1 minute".to_owned() } else { format!("{count} minutes") }
+    if count == 1 {
+        "1 minute".to_owned()
+    } else {
+        format!("{count} minutes")
+    }
 }
 
 /// The limit that runs out first today, and what happens then.
 fn headline(limits: &LimitsState) -> (String, String) {
     if !limits.access || !limits.enabled {
-        return ("Tracking is off".into(), "Your cats ignore phone use until you turn it on.".into());
+        return (
+            "Tracking is off".into(),
+            "Your cats ignore phone use until you turn it on.".into(),
+        );
     }
-    let Some(app) = limits.apps.iter().filter(|app| !app.goal).min_by_key(|app| app.daily.saturating_sub(app.used)) else {
-        return ("No limits yet".into(), "Add an app you want to use less.".into());
+    let Some(app) = limits
+        .apps
+        .iter()
+        .filter(|app| !app.goal)
+        .min_by_key(|app| app.daily.saturating_sub(app.used))
+    else {
+        return (
+            "No limits yet".into(),
+            "Add an app you want to use less.".into(),
+        );
     };
     if limits.bed_now {
-        return ("It's bedtime".into(), format!("Open a limited app before {}:00 and your cats sulk.", limits.bed_end));
+        return (
+            "It's bedtime".into(),
+            format!(
+                "Open a limited app before {}:00 and your cats sulk.",
+                limits.bed_end
+            ),
+        );
     }
     match app.daily.saturating_sub(app.used) {
-        0 => (format!("{} is used up today", app.label), "Open it again and your cats sulk.".into()),
+        0 => (
+            format!("{} is used up today", app.label),
+            "Open it again and your cats sulk.".into(),
+        ),
         left if app.session < left => (
             format!("{} of {} left", minutes(left), app.label),
-            format!("Your cats sulk after that, or after {} in one sitting.", minutes(app.session)),
+            format!(
+                "Your cats sulk after that, or after {} in one sitting.",
+                minutes(app.session)
+            ),
         ),
-        left => (format!("{} of {} left", minutes(left), app.label), "After that, your cats sulk.".into()),
+        left => (
+            format!("{} of {} left", minutes(left), app.label),
+            "After that, your cats sulk.".into(),
+        ),
     }
 }
 
@@ -50,7 +82,10 @@ struct WeekDay {
 fn week(limits: &LimitsState, today: u32, package: Option<&str>) -> Vec<WeekDay> {
     let counts = |name: &str| match package {
         Some(package) => name == package,
-        None => limits.apps.iter().any(|app| !app.goal && app.package == name),
+        None => limits
+            .apps
+            .iter()
+            .any(|app| !app.goal && app.package == name),
     };
     let limited = limits.apps.iter().any(|app| !app.goal);
     (0..7)
@@ -59,13 +94,28 @@ fn week(limits: &LimitsState, today: u32, package: Option<&str>) -> Vec<WeekDay>
             // 1 January 1970 was a Thursday.
             let letter = ["M", "T", "W", "T", "F", "S", "S"][(day as usize + 3) % 7];
             if index == 6 {
-                let used = limits.apps.iter().filter(|app| counts(&app.package)).map(|app| app.used).sum();
-                return WeekDay { letter, minutes: Some(used), good: limited.then_some(limits.over_ms < 60_000) };
+                let used = limits
+                    .apps
+                    .iter()
+                    .filter(|app| counts(&app.package))
+                    .map(|app| app.used)
+                    .sum();
+                return WeekDay {
+                    letter,
+                    minutes: Some(used),
+                    good: limited.then_some(limits.over_ms < 60_000),
+                };
             }
             let past = limits.history.iter().find(|past| past.day == day);
             WeekDay {
                 letter,
-                minutes: past.map(|past| past.apps.iter().filter(|(name, _)| counts(name)).map(|(_, used)| used).sum()),
+                minutes: past.map(|past| {
+                    past.apps
+                        .iter()
+                        .filter(|(name, _)| counts(name))
+                        .map(|(_, used)| used)
+                        .sum()
+                }),
                 good: past.and_then(|past| past.good),
             }
         })
@@ -82,24 +132,37 @@ fn average(week: &[WeekDay]) -> Option<u32> {
 fn day_parts(start: u32, end: u32) -> [(f32, bool); 3] {
     let night = start > end;
     let (first, second) = (start.min(end), start.max(end));
-    [(first, night), (second - first, !night), (24 - second, night)].map(|(hours, night)| (hours as f32 / 0.24, night))
+    [
+        (first, night),
+        (second - first, !night),
+        (24 - second, night),
+    ]
+    .map(|(hours, night)| (hours as f32 / 0.24, night))
 }
 
 #[cfg(not(target_os = "android"))]
 #[component]
-pub fn PhoneTime(token: RwSignal<Option<String>, LocalStorage>, tick: RwSignal<Instant, LocalStorage>) -> impl IntoView {
+pub fn PhoneTime(
+    token: RwSignal<Option<String>, LocalStorage>,
+    tick: RwSignal<Instant, LocalStorage>,
+) -> impl IntoView {
     let _ = (token, tick);
     view! { text(class="hint") {"App limits run on Android."} }
 }
 
 #[cfg(target_os = "android")]
 #[component]
-pub fn PhoneTime(token: RwSignal<Option<String>, LocalStorage>, tick: RwSignal<Instant, LocalStorage>) -> impl IntoView {
+pub fn PhoneTime(
+    token: RwSignal<Option<String>, LocalStorage>,
+    tick: RwSignal<Instant, LocalStorage>,
+) -> impl IntoView {
     let message = use_local_context::<State>().expect("app state").message;
     let limits = RwSignal::new_local(LimitsState::default());
     limits_command(limits, message, serde_json::json!({"op": "get"}));
     // Picks up Usage Access granted in Android settings and today's minutes.
-    let timer = set_interval(Duration::from_secs(3), move || limits_command(limits, message, serde_json::json!({"op": "get"})));
+    let timer = set_interval(Duration::from_secs(3), move || {
+        limits_command(limits, message, serde_json::json!({"op": "get"}))
+    });
     on_cleanup_local(move || drop(timer));
     // The app whose limit or goal is open.
     let editing = RwSignal::new_local(None::<String>);
@@ -130,29 +193,42 @@ fn Overview(
     let picking = RwSignal::new_local(None::<bool>);
     let choices = RwSignal::new_local(Vec::<Launchable>::new());
     let filter = RwSignal::new_local(String::new());
-    let open_picker = move |goal: bool| {
-        match scanner::limits(r#"{"op":"apps"}"#).and_then(|json| serde_json::from_str::<Vec<Launchable>>(&json).map_err(|error| error.to_string())) {
-            Ok(apps) => {
-                choices.set(apps);
-                filter.set(String::new());
-                picking.set(Some(goal));
-            }
-            Err(error) => message.set(error),
+    let open_picker = move |goal: bool| match scanner::limits(r#"{"op":"apps"}"#).and_then(|json| {
+        serde_json::from_str::<Vec<Launchable>>(&json).map_err(|error| error.to_string())
+    }) {
+        Ok(apps) => {
+            choices.set(apps);
+            filter.set(String::new());
+            picking.set(Some(goal));
         }
+        Err(error) => message.set(error),
     };
     let shown = move || {
         let filter = filter.get().to_lowercase();
-        let limited = limits.with(|l| l.apps.iter().map(|app| app.package.clone()).collect::<Vec<_>>());
+        let limited = limits.with(|l| {
+            l.apps
+                .iter()
+                .map(|app| app.package.clone())
+                .collect::<Vec<_>>()
+        });
         choices.with(|apps| {
             apps.iter()
-                .filter(|app| !limited.contains(&app.package) && app.label.to_lowercase().contains(&filter))
+                .filter(|app| {
+                    !limited.contains(&app.package) && app.label.to_lowercase().contains(&filter)
+                })
                 .take(30)
                 .cloned()
                 .collect::<Vec<_>>()
         })
     };
     let rows = move |goal: bool| {
-        limits.with(|l| l.apps.iter().filter(|app| app.goal == goal).map(|app| (app.package.clone(), app.label.clone())).collect::<Vec<_>>())
+        limits.with(|l| {
+            l.apps
+                .iter()
+                .filter(|app| app.goal == goal)
+                .map(|app| (app.package.clone(), app.label.clone()))
+                .collect::<Vec<_>>()
+        })
     };
     let has_limits = move || limits.with(|l| l.apps.iter().any(|app| !app.goal));
     let cats = move || 0..status.with(|s| s.as_ref().map_or(0, |s| s.cats.len().min(3)));
@@ -268,18 +344,36 @@ fn save_command(package: &str, goal: bool, daily: u32, session: u32) -> serde_js
 /// Seven bars, today last: gold when every limit was kept, red when not.
 #[cfg(target_os = "android")]
 #[component]
-fn WeekCard(limits: RwSignal<LimitsState, LocalStorage>, package: Option<String>, title: &'static str, hint: &'static str) -> impl IntoView {
+fn WeekCard(
+    limits: RwSignal<LimitsState, LocalStorage>,
+    package: Option<String>,
+    title: &'static str,
+    hint: &'static str,
+) -> impl IntoView {
     const BAR: u32 = 72;
     // Height, minutes, colour class and letter of each day; the average.
     let days = Memo::new(move |_| {
         limits.with(|l| {
             let week = week(l, l.today, package.as_deref());
-            let most = week.iter().filter_map(|day| day.minutes).max().unwrap_or(0).max(1);
+            let most = week
+                .iter()
+                .filter_map(|day| day.minutes)
+                .max()
+                .unwrap_or(0)
+                .max(1);
             let bars: Vec<(u32, String, Option<bool>, &'static str)> = week
                 .iter()
                 .map(|day| {
-                    let height = day.minutes.map_or(2, |minutes| (minutes * BAR / most).max(4));
-                    (height, day.minutes.map_or_else(|| "–".to_owned(), |minutes| minutes.to_string()), day.good, day.letter)
+                    let height = day
+                        .minutes
+                        .map_or(2, |minutes| (minutes * BAR / most).max(4));
+                    (
+                        height,
+                        day.minutes
+                            .map_or_else(|| "–".to_owned(), |minutes| minutes.to_string()),
+                        day.good,
+                        day.letter,
+                    )
                 })
                 .collect();
             (bars, average(&week))
@@ -316,11 +410,23 @@ fn WeekCard(limits: RwSignal<LimitsState, LocalStorage>, package: Option<String>
 /// One app's minutes today against its limit or goal.
 #[cfg(target_os = "android")]
 #[component]
-fn AppRow(limits: RwSignal<LimitsState, LocalStorage>, editing: RwSignal<Option<String>, LocalStorage>, package: String, label: String) -> impl IntoView {
+fn AppRow(
+    limits: RwSignal<LimitsState, LocalStorage>,
+    editing: RwSignal<Option<String>, LocalStorage>,
+    package: String,
+    label: String,
+) -> impl IntoView {
     let wanted = package.clone();
     // Used, out of, good app, goal met.
     let app = Memo::new(move |_| {
-        limits.with(|l| l.apps.iter().find(|app| app.package == wanted).map_or((0, 1, false, false), |app| (app.used, app.daily.max(1), app.goal, app.met)))
+        limits.with(|l| {
+            l.apps
+                .iter()
+                .find(|app| app.package == wanted)
+                .map_or((0, 1, false, false), |app| {
+                    (app.used, app.daily.max(1), app.goal, app.met)
+                })
+        })
     });
     let percent = move || (app.get().0 * 100 / app.get().1).min(100);
     let full = move || !app.get().2 && percent() >= 100;
@@ -383,7 +489,12 @@ fn StepButton(name: String, sign: &'static str, step: Rc<dyn Fn()>) -> impl Into
 
 #[cfg(target_os = "android")]
 #[component]
-fn Stepper(value: Signal<String, LocalStorage>, name: &'static str, on_less: Rc<dyn Fn()>, on_more: Rc<dyn Fn()>) -> impl IntoView {
+fn Stepper(
+    value: Signal<String, LocalStorage>,
+    name: &'static str,
+    on_less: Rc<dyn Fn()>,
+    on_more: Rc<dyn Fn()>,
+) -> impl IntoView {
     view! {
         row(class="stepper") {
             StepButton(name=format!("{name}: less"),sign="−",step=on_less)
@@ -395,7 +506,11 @@ fn Stepper(value: Signal<String, LocalStorage>, name: &'static str, on_less: Rc<
 
 #[cfg(target_os = "android")]
 #[component]
-fn MinutesCard(title: &'static str, hint: &'static str, value: RwSignal<u32, LocalStorage>) -> impl IntoView {
+fn MinutesCard(
+    title: &'static str,
+    hint: &'static str,
+    value: RwSignal<u32, LocalStorage>,
+) -> impl IntoView {
     view! {
         column(class="card") {
             text(class="section") {{title}}
@@ -407,15 +522,32 @@ fn MinutesCard(title: &'static str, hint: &'static str, value: RwSignal<u32, Loc
 
 #[cfg(target_os = "android")]
 #[component]
-fn EditApp(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<String, LocalStorage>, editing: RwSignal<Option<String>, LocalStorage>, removed: RwSignal<Option<LimitApp>, LocalStorage>) -> impl IntoView {
+fn EditApp(
+    limits: RwSignal<LimitsState, LocalStorage>,
+    message: RwSignal<String, LocalStorage>,
+    editing: RwSignal<Option<String>, LocalStorage>,
+    removed: RwSignal<Option<LimitApp>, LocalStorage>,
+) -> impl IntoView {
     let package = editing.get_untracked().unwrap_or_default();
     let (label, session, daily, goal) = limits.with_untracked(|l| {
-        l.apps.iter().find(|app| app.package == package).map_or((package.clone(), 20, 60, false), |app| (app.label.clone(), app.session, app.daily, app.goal))
+        l.apps
+            .iter()
+            .find(|app| app.package == package)
+            .map_or((package.clone(), 20, 60, false), |app| {
+                (app.label.clone(), app.session, app.daily, app.goal)
+            })
     });
     let session = RwSignal::new_local(session);
     let daily = RwSignal::new_local(daily);
     let wanted = package.clone();
-    let used = move || limits.with(|l| l.apps.iter().find(|app| app.package == wanted).map_or(0, |app| app.used));
+    let used = move || {
+        limits.with(|l| {
+            l.apps
+                .iter()
+                .find(|app| app.package == wanted)
+                .map_or(0, |app| app.used)
+        })
+    };
     let (remove, history) = (package.clone(), package.clone());
     view! {
         row(class="toggle-row") {
@@ -449,13 +581,26 @@ fn EditApp(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<String
 
 #[cfg(target_os = "android")]
 #[component]
-fn BedtimeCard(limits: RwSignal<LimitsState, LocalStorage>, message: RwSignal<String, LocalStorage>) -> impl IntoView {
+fn BedtimeCard(
+    limits: RwSignal<LimitsState, LocalStorage>,
+    message: RwSignal<String, LocalStorage>,
+) -> impl IntoView {
     let send = move |on: bool, start: u32, end: u32| {
-        limits_command(limits, message, serde_json::json!({"op": "bedtime", "on": on, "start": start % 24, "end": end % 24}));
+        limits_command(
+            limits,
+            message,
+            serde_json::json!({"op": "bedtime", "on": on, "start": start % 24, "end": end % 24}),
+        );
     };
     let now = move || limits.with_untracked(|l| (l.bedtime, l.bed_start, l.bed_end));
-    let shift_start = move |by: u32| { let (on, start, end) = now(); send(on, start + by, end) };
-    let shift_end = move |by: u32| { let (on, start, end) = now(); send(on, start, end + by) };
+    let shift_start = move |by: u32| {
+        let (on, start, end) = now();
+        send(on, start + by, end)
+    };
+    let shift_end = move |by: u32| {
+        let (on, start, end) = now();
+        send(on, start, end + by)
+    };
     let part = move |index: usize| {
         let parts = move || limits.with(|l| day_parts(l.bed_start, l.bed_end))[index];
         view! {
@@ -493,16 +638,39 @@ mod tests {
     #[test]
     fn headline_names_the_limit_that_runs_out_first() {
         let app = |label: &str, daily, used, goal| serde_json::json!({"package": label, "label": label, "session": 20, "daily": daily, "used": used, "goal": goal});
-        let all = |apps: Vec<serde_json::Value>, bed: bool| limits(serde_json::json!({"enabled": true, "access": true, "bedNow": bed, "bedEnd": 7, "apps": apps}));
+        let all = |apps: Vec<serde_json::Value>, bed: bool| {
+            limits(
+                serde_json::json!({"enabled": true, "access": true, "bedNow": bed, "bedEnd": 7, "apps": apps}),
+            )
+        };
         let title = |l: &LimitsState| headline(l).0;
         assert_eq!(title(&LimitsState::default()), "Tracking is off");
-        assert_eq!(title(&all(vec![app("Duolingo", 20, 19, true)], false)), "No limits yet");
-        let two = vec![app("YouTube", 45, 12, false), app("Instagram", 60, 47, false)];
-        assert_eq!(title(&all(two.clone(), false)), "13 minutes of Instagram left");
+        assert_eq!(
+            title(&all(vec![app("Duolingo", 20, 19, true)], false)),
+            "No limits yet"
+        );
+        let two = vec![
+            app("YouTube", 45, 12, false),
+            app("Instagram", 60, 47, false),
+        ];
+        assert_eq!(
+            title(&all(two.clone(), false)),
+            "13 minutes of Instagram left"
+        );
         assert_eq!(title(&all(two, true)), "It's bedtime");
-        assert_eq!(title(&all(vec![app("Instagram", 60, 59, false)], false)), "1 minute of Instagram left");
-        assert_eq!(title(&all(vec![app("Instagram", 60, 75, false)], false)), "Instagram is used up today");
-        assert!(headline(&all(vec![app("Instagram", 60, 0, false)], false)).1.contains("20 minutes in one sitting"));
+        assert_eq!(
+            title(&all(vec![app("Instagram", 60, 59, false)], false)),
+            "1 minute of Instagram left"
+        );
+        assert_eq!(
+            title(&all(vec![app("Instagram", 60, 75, false)], false)),
+            "Instagram is used up today"
+        );
+        assert!(
+            headline(&all(vec![app("Instagram", 60, 0, false)], false))
+                .1
+                .contains("20 minutes in one sitting")
+        );
     }
 
     #[test]
@@ -512,9 +680,18 @@ mod tests {
             "apps": [{"package": "a", "label": "A", "session": 20, "daily": 60, "used": 10}, {"package": "g", "label": "G", "session": 20, "daily": 20, "used": 5, "goal": true}],
             "history": [{"day": 20_803, "apps": {"a": 99}}, {"day": 20_808, "good": false, "apps": {"a": 70, "g": 9}}, {"day": 20_809, "good": true, "apps": {"a": 30, "g": 1}}]}));
         let all = week(&l, l.today, None);
-        assert_eq!(all.iter().map(|day| day.letter).collect::<String>(), "TFSSMTW");
-        assert_eq!(all.iter().map(|day| day.minutes).collect::<Vec<_>>(), [None, None, None, None, Some(70), Some(30), Some(10)]);
-        assert_eq!(all.iter().map(|day| day.good).collect::<Vec<_>>()[4..], [Some(false), Some(true), Some(true)]);
+        assert_eq!(
+            all.iter().map(|day| day.letter).collect::<String>(),
+            "TFSSMTW"
+        );
+        assert_eq!(
+            all.iter().map(|day| day.minutes).collect::<Vec<_>>(),
+            [None, None, None, None, Some(70), Some(30), Some(10)]
+        );
+        assert_eq!(
+            all.iter().map(|day| day.good).collect::<Vec<_>>()[4..],
+            [Some(false), Some(true), Some(true)]
+        );
         assert_eq!(average(&all), Some(50));
         assert_eq!(week(&l, l.today, Some("g"))[6].minutes, Some(5));
         assert_eq!(average(&week(&LimitsState::default(), 20_810, None)), None);
@@ -522,13 +699,18 @@ mod tests {
 
     #[test]
     fn steps_stay_in_range_and_undo_each_other() {
-        assert_eq!((less(5), more(1440), more(55), more(60), less(75), less(60)), (5, 1440, 60, 75, 60, 55));
+        assert_eq!(
+            (less(5), more(1440), more(55), more(60), less(75), less(60)),
+            (5, 1440, 60, 75, 60, 55)
+        );
     }
 
     #[test]
     fn bedtime_bar_covers_one_day() {
         for (start, end) in [(22, 7), (1, 8), (0, 0), (7, 7)] {
-            assert!((day_parts(start, end).iter().map(|part| part.0).sum::<f32>() - 100.0).abs() < 0.01);
+            assert!(
+                (day_parts(start, end).iter().map(|part| part.0).sum::<f32>() - 100.0).abs() < 0.01
+            );
         }
         assert_eq!(day_parts(22, 7).map(|part| part.1), [true, false, true]);
         assert_eq!(day_parts(1, 8).map(|part| part.1), [false, true, false]);

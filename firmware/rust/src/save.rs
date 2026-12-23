@@ -113,19 +113,10 @@ impl WifiCredentials {
 }
 
 /// Most recently joined network first. Pair token belongs to device, not network.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct WifiNetworks {
     pub entries: [WifiCredentials; 5],
     pub count: u8,
-}
-
-impl Default for WifiNetworks {
-    fn default() -> Self {
-        Self {
-            entries: [WifiCredentials::default(); 5],
-            count: 0,
-        }
-    }
 }
 
 impl WifiNetworks {
@@ -143,8 +134,7 @@ impl WifiNetworks {
                 break;
             }
             if entry.ssid_len != joined.ssid_len
-                || entry.ssid[..entry.ssid_len as usize]
-                    != joined.ssid[..joined.ssid_len as usize]
+                || entry.ssid[..entry.ssid_len as usize] != joined.ssid[..joined.ssid_len as usize]
             {
                 self.entries[self.count as usize] = entry;
                 self.count += 1;
@@ -216,7 +206,12 @@ impl Record {
             u8::from(*clock_12h) | (u8::from(corners.is_some()) << 1),
         ]);
         if let Some(corners) = corners {
-            for (pair, &(x, y)) in bytes[16..32].chunks_exact_mut(4).zip(corners.iter()) {
+            for (pair, &(x, y)) in bytes[16..32]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(corners.iter())
+            {
                 pair[..2].copy_from_slice(&x.to_le_bytes());
                 pair[2..].copy_from_slice(&y.to_le_bytes());
             }
@@ -247,7 +242,7 @@ impl Record {
         bytes
     }
 
-    #[inline(never)]
+    #[cfg(not(target_os = "none"))] // the simulator and tests
     pub fn decode(bytes: &[u8; SIZE]) -> Option<Self> {
         Self::decode_payload(bytes, true)
     }
@@ -275,9 +270,11 @@ impl Record {
         house.io(&mut reader);
         let used = crc - 32 - reader.0.len();
         let config = &bytes[32 + used..crc];
-        let mut wifi = WifiCredentials::default();
-        wifi.ssid_len = config[0];
-        wifi.password_len = config[1];
+        let mut wifi = WifiCredentials {
+            ssid_len: config[0],
+            password_len: config[1],
+            ..Default::default()
+        };
         wifi.ssid.copy_from_slice(&config[2..34]);
         wifi.password.copy_from_slice(&config[34..97]);
         wifi.pair_token.copy_from_slice(&config[97..113]);
@@ -454,13 +451,16 @@ fn sequence_of(record: &[u8]) -> Option<u32> {
 fn scan_block(bytes: &[u8; SIZE]) -> (Option<(u32, &[u8])>, u32) {
     if &bytes[..4] == b"CAT5" {
         let sequence = sequence_of(bytes);
-        return (sequence.map(|sequence| (sequence, &bytes[..])), u32::from(sequence.is_none()));
+        return (
+            sequence.map(|sequence| (sequence, &bytes[..])),
+            u32::from(sequence.is_none()),
+        );
     }
 
     // Old 1 KiB records can occupy either half of this 2 KiB block.
     let mut newest: Option<(u32, &[u8])> = None;
     let mut damaged = 0;
-    for half in bytes.chunks_exact(1024) {
+    for half in bytes.as_chunks::<1024>().0 {
         let size = if &half[..4] == b"CAT4" { 1024 } else { 64 };
         for record in half.chunks_exact(size) {
             if record.iter().all(|&byte| byte == 0xff) {
@@ -527,7 +527,9 @@ impl Journal {
             let (newest, unreadable) = scan_block(&bytes);
             damaged += unreadable;
             if let Some((sequence, _)) = newest
-                && journal.last.is_none_or(|(previous, _)| newer(sequence, previous))
+                && journal
+                    .last
+                    .is_none_or(|(previous, _)| newer(sequence, previous))
             {
                 journal.last = Some((sequence, offset));
             }
@@ -539,8 +541,17 @@ impl Journal {
         Ok((journal, selected, damaged))
     }
 
-    pub fn recovery_writer<'a>(&'a mut self, length: u32, first: &'a mut [u8; crate::ota::CHUNK]) -> Result<crate::ota::ImageWriter<'a, 'static>, Error> {
-        crate::ota::ImageWriter::begin(&mut self.flash, esp_bootloader_esp_idf::partitions::AppPartitionSubType::Ota1, length, first)
+    pub fn recovery_writer<'a>(
+        &'a mut self,
+        length: u32,
+        first: &'a mut [u8; crate::ota::CHUNK],
+    ) -> Result<crate::ota::ImageWriter<'a, 'static>, Error> {
+        crate::ota::ImageWriter::begin(
+            &mut self.flash,
+            esp_bootloader_esp_idf::partitions::AppPartitionSubType::Ota1,
+            length,
+            first,
+        )
     }
 
     pub fn boot_recovery(&mut self) -> Result<(), Error> {
@@ -555,7 +566,10 @@ impl Journal {
         let sector = match previous_sector {
             Some(sector) if self.next[sector] < (sector as u32 + 1) * SECTOR => sector,
             Some(sector) => (sector + 1) % SAVE_SECTORS,
-            None => self.next.iter().position(|&next| next < SAVE_SECTORS as u32 * SECTOR)
+            None => self
+                .next
+                .iter()
+                .position(|&next| next < SAVE_SECTORS as u32 * SECTOR)
                 .unwrap_or(0),
         };
         let mut region = self.partition.as_flash_region(&mut self.flash)?;
@@ -604,33 +618,43 @@ mod tests {
     #[test]
     fn wifi_networks_keep_five_recent_unique_ssids_and_pick_strongest() {
         let mut networks = WifiNetworks::default();
-        for name in [b'A', b'B', b'C', b'D', b'E', b'F'] {
+        for name in *b"ABCDEF" {
             let mut entry = WifiCredentials::default();
             entry.ssid[0] = name;
             entry.ssid_len = 1;
             networks.remember(entry);
         }
         assert_eq!(networks.count, 5);
-        assert_eq!(networks.entries.map(|entry| entry.ssid[0]), [b'F', b'E', b'D', b'C', b'B']);
+        assert_eq!(
+            networks.entries.map(|entry| entry.ssid[0]),
+            [b'F', b'E', b'D', b'C', b'B']
+        );
         let mut changed = networks.entries[2];
         changed.password[..3].copy_from_slice(b"new");
         changed.password_len = 3;
         networks.remember(changed);
-        assert_eq!(networks.entries.map(|entry| entry.ssid[0]), [b'D', b'F', b'E', b'C', b'B']);
+        assert_eq!(
+            networks.entries.map(|entry| entry.ssid[0]),
+            [b'D', b'F', b'E', b'C', b'B']
+        );
         assert_eq!(networks.entries[0].password_len, 3);
-        let seen = [(b'E', -70), (b'B', -40), (b'X', -10)].into_iter().map(|(name, signal)| {
-            let mut ssid = [0; 32];
-            ssid[0] = name;
-            (ssid, 1, signal)
-        });
+        let seen = [(b'E', -70), (b'B', -40), (b'X', -10)]
+            .into_iter()
+            .map(|(name, signal)| {
+                let mut ssid = [0; 32];
+                ssid[0] = name;
+                (ssid, 1, signal)
+            });
         assert_eq!(networks.strongest(seen), 4);
         assert_eq!(networks.strongest(core::iter::empty()), 0);
     }
 
     #[test]
     fn wifi_setup_form_decodes_values_and_keeps_pair_token() {
-        let mut saved = WifiCredentials::default();
-        saved.pair_token = *b"0123456789abcdef";
+        let saved = WifiCredentials {
+            pair_token: *b"0123456789abcdef",
+            ..Default::default()
+        };
         let config = WifiCredentials::from_form(b"s=Home+Network&p=p%40ss%26word", saved).unwrap();
         assert_eq!(&config.ssid[..config.ssid_len as usize], b"Home Network");
         assert_eq!(
@@ -710,9 +734,24 @@ mod tests {
         assert!(Record::decode(&corrupt).is_none());
 
         // Firmware before `Life` left its bytes zero.
-        let expected = crate::pet::Household { life: Default::default(), ..pet.house };
-        let before = Record { sequence: 1, household: Household { house: expected, ..saved } }.encode();
-        let end = CRC - before[..CRC].iter().rev().take_while(|&&byte| byte == 0).count();
+        let expected = crate::pet::Household {
+            life: Default::default(),
+            ..pet.house
+        };
+        let before = Record {
+            sequence: 1,
+            household: Household {
+                house: expected,
+                ..saved
+            },
+        }
+        .encode();
+        let end = CRC
+            - before[..CRC]
+                .iter()
+                .rev()
+                .take_while(|&&byte| byte == 0)
+                .count();
         assert!(end < bytes[..CRC].iter().rposition(|&byte| byte != 0).unwrap());
         assert_eq!(Record::decode(&before).unwrap().household.house, expected);
 

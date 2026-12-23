@@ -12,7 +12,9 @@ use core::{
 use crate::save::{WifiCredentials, WifiNetworks};
 #[cfg(feature = "room-e32r24p")]
 use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+#[cfg(not(feature = "room-e32r24p"))]
+use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Timer, with_timeout};
 use esp_hal::peripherals::{BT, WIFI};
 use esp_println::println;
@@ -29,11 +31,16 @@ pub static BLE_CONNECTED: core::sync::atomic::AtomicBool =
 #[cfg(feature = "room-e32r24p")]
 static BLE_HANDLE: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(not(feature = "room-e32r24p"))]
 pub static SCANS: AtomicU32 = AtomicU32::new(0);
+#[cfg(not(feature = "room-e32r24p"))]
 pub static SCAN_CORES: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+#[cfg(not(feature = "room-e32r24p"))]
 pub static MAX_APS: AtomicU32 = AtomicU32::new(0);
+#[cfg(not(feature = "room-e32r24p"))]
 pub static MIN_HEAP_FREE: AtomicU32 = AtomicU32::new(u32::MAX);
 
+#[cfg(not(feature = "room-e32r24p"))]
 pub static READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 #[cfg(feature = "room-e32r24p")]
 #[esp_hal::ram(reclaimed)]
@@ -188,7 +195,10 @@ async fn run_radio(wifi: WIFI<'static>, bt: BT<'static>) {
         }
     }
     #[cfg(feature = "room-e32r24p")]
-    println!("[radio] heap after controller init: {} free", esp_alloc::HEAP.free());
+    println!(
+        "[radio] heap after controller init: {} free",
+        esp_alloc::HEAP.free()
+    );
 
     command(&mut ble, &[0x01, 0x03, 0x0c, 0]).await; // Reset
     #[cfg(feature = "room-e32r24p")]
@@ -242,7 +252,10 @@ async fn run_radio(wifi: WIFI<'static>, bt: BT<'static>) {
     command(&mut ble, &[0x01, 0x0a, 0x20, 1, 1]).await; // Enable advertising
     println!("CyberCat BLE probe advertising");
     #[cfg(feature = "room-e32r24p")]
-    println!("[radio] heap after BLE advertising: {} free", esp_alloc::HEAP.free());
+    println!(
+        "[radio] heap after BLE advertising: {} free",
+        esp_alloc::HEAP.free()
+    );
 
     // Wi-Fi stack owns a non-Send RefCell runner, so this radio task remains on its startup core.
     #[cfg(feature = "room-e32r24p")]
@@ -331,24 +344,38 @@ async fn local_http<const SECONDARY: bool>(
         let (rx, tx): (&mut [u8], &mut [u8]) = unsafe {
             if SECONDARY {
                 (
-                    core::ptr::addr_of_mut!(RX_AP).as_mut().unwrap().write([0; 512]),
-                    core::ptr::addr_of_mut!(TX_AP).as_mut().unwrap().write([0; 2048]),
+                    core::ptr::addr_of_mut!(RX_AP)
+                        .as_mut()
+                        .unwrap()
+                        .write([0; 512]),
+                    core::ptr::addr_of_mut!(TX_AP)
+                        .as_mut()
+                        .unwrap()
+                        .write([0; 2048]),
                 )
             } else {
                 (
-                    core::ptr::addr_of_mut!(RX_STA).as_mut().unwrap().write([0; 1024]),
-                    core::ptr::addr_of_mut!(TX_STA).as_mut().unwrap().write([0; 4096]),
+                    core::ptr::addr_of_mut!(RX_STA)
+                        .as_mut()
+                        .unwrap()
+                        .write([0; 1024]),
+                    core::ptr::addr_of_mut!(TX_STA)
+                        .as_mut()
+                        .unwrap()
+                        .write([0; 4096]),
                 )
             }
         };
         let mut socket = TcpSocket::new(stack, rx, tx);
         let accepted = if SECONDARY {
-            use embassy_futures::select::{select, Either};
+            use embassy_futures::select::{Either, select};
             match select(socket.accept(80), async {
                 while wifi_setup_active() == setup_ap {
                     Timer::after_millis(50).await;
                 }
-            }).await {
+            })
+            .await
+            {
                 Either::First(result) => result,
                 Either::Second(()) => continue,
             }
@@ -380,18 +407,19 @@ async fn local_http<const SECONDARY: bool>(
                 }
                 Ok(Ok(count)) => length += count,
             }
-            if header_end.is_none() {
-                if let Some(at) = request[..length].windows(4).position(|w| w == b"\r\n\r\n") {
-                    header_end = Some(at + 4);
-                    streaming_update = !setup_ap && request[..at].starts_with(b"POST /recovery-update ");
-                    for line in request[..at].split(|&byte| byte == b'\n') {
-                        if line.len() >= 15 && line[..15].eq_ignore_ascii_case(b"content-length:") {
-                            body_length = core::str::from_utf8(&line[15..])
-                                .unwrap_or("")
-                                .trim()
-                                .parse()
-                                .unwrap_or(0);
-                        }
+            if header_end.is_none()
+                && let Some(at) = request[..length].windows(4).position(|w| w == b"\r\n\r\n")
+            {
+                header_end = Some(at + 4);
+                streaming_update =
+                    !setup_ap && request[..at].starts_with(b"POST /recovery-update ");
+                for line in request[..at].split(|&byte| byte == b'\n') {
+                    if line.len() >= 15 && line[..15].eq_ignore_ascii_case(b"content-length:") {
+                        body_length = core::str::from_utf8(&line[15..])
+                            .unwrap_or("")
+                            .trim()
+                            .parse()
+                            .unwrap_or(0);
                     }
                 }
             }
@@ -412,8 +440,17 @@ async fn local_http<const SECONDARY: bool>(
         if streaming_update {
             let body = &request[header_end.unwrap()..length];
             let result = crate::recovery_update::receive(&mut socket, body, body_length).await;
-            write_http(&mut socket, if result.is_ok() { 200 } else { 400 }, "text/plain", b"", false).await;
-        } else if setup_ap && (first_line.starts_with("GET / ") || first_line.starts_with("GET / HTTP")) {
+            write_http(
+                &mut socket,
+                if result.is_ok() { 200 } else { 400 },
+                "text/plain",
+                b"",
+                false,
+            )
+            .await;
+        } else if setup_ap
+            && (first_line.starts_with("GET / ") || first_line.starts_with("GET / HTTP"))
+        {
             const PAGE: &[u8] = br#"<!doctype html><meta name=viewport content="width=device-width"><title>CyberCat Wi-Fi</title><h2>CyberCat Wi-Fi setup</h2><form id=f><label>Network <input name=s maxlength=32 required></label><br><label>Password <input name=p type=password maxlength=63></label><br><button>Connect</button></form><p id=r>Waiting</p><script>const f=document.querySelector('#f'),r=document.querySelector('#r');f.onsubmit=async e=>{e.preventDefault();r.textContent='Connecting...';await fetch('/wifisave',{method:'POST',body:new URLSearchParams(new FormData(f))})};setInterval(()=>fetch('/wifi-result',{cache:'no-store'}).then(x=>x.text()).then(t=>{r.textContent=t}),1000)</script>"#;
             write_http(&mut socket, 200, "text/html; charset=utf-8", PAGE, true).await;
         } else if setup_ap && first_line.starts_with("GET /pair ") {
@@ -488,7 +525,14 @@ async fn local_http<const SECONDARY: bool>(
         } else if first_line.starts_with("POST /recovery ") {
             let body = &request[header_end.unwrap()..length];
             let authorized = crate::companion::token_matches(body);
-            write_http(&mut socket, if authorized { 202 } else { 403 }, "text/plain", b"", false).await;
+            write_http(
+                &mut socket,
+                if authorized { 202 } else { 403 },
+                "text/plain",
+                b"",
+                false,
+            )
+            .await;
             if authorized {
                 crate::ota::RECOVERY_REQUESTED.store(true, Ordering::Release);
             }
@@ -569,7 +613,7 @@ async fn preview(socket: &mut embassy_net::tcp::TcpSocket<'_>, cat: u8) {
             return;
         }
         let mut row = crate::companion::PREVIEW_ROW.lock().await;
-        for pixel in row.chunks_exact_mut(2) {
+        for pixel in row.as_chunks_mut::<2>().0 {
             pixel.swap(0, 1);
         }
         let mut sent = 0;
@@ -714,9 +758,8 @@ async fn run_wifi(wifi: &mut WifiController<'_>, stack: embassy_net::Stack<'stat
         if setup_active {
             let confirmed = WIFI_CONFIRMED.swap(false, Ordering::AcqRel);
             if confirmed
-                || embassy_time::Instant::now() - setup_started >= Duration::from_secs(
-                    if wifi_result() == 2 { 8 } else { 180 },
-                )
+                || embassy_time::Instant::now() - setup_started
+                    >= Duration::from_secs(if wifi_result() == 2 { 8 } else { 180 })
             {
                 setup_active = false;
                 WIFI_SETUP_ACTIVE.store(false, Ordering::Release);
@@ -731,12 +774,15 @@ async fn run_wifi(wifi: &mut WifiController<'_>, stack: embassy_net::Stack<'stat
             && embassy_time::Instant::now() - offline_since >= Duration::from_secs(120)
         {
             offline_since = embassy_time::Instant::now();
-            let options = ScanConfig::default()
-                .with_max(20)
-                .with_scan_type(ScanTypeConfig::Passive(
-                    esp_hal::time::Duration::from_millis(110),
-                ));
-            if let Ok(Ok(aps)) = with_timeout(Duration::from_secs(8), wifi.scan_async(&options)).await {
+            let options =
+                ScanConfig::default()
+                    .with_max(20)
+                    .with_scan_type(ScanTypeConfig::Passive(
+                        esp_hal::time::Duration::from_millis(110),
+                    ));
+            if let Ok(Ok(aps)) =
+                with_timeout(Duration::from_secs(8), wifi.scan_async(&options)).await
+            {
                 let networks = wifi_networks();
                 if networks.count > 0 {
                     selected_network = Some(networks.strongest(aps.iter().filter_map(|ap| {
@@ -805,7 +851,9 @@ async fn run_wifi(wifi: &mut WifiController<'_>, stack: embassy_net::Stack<'stat
             if let Ok(Ok(event)) = with_timeout(
                 Duration::from_millis(500),
                 wifi.wait_for_access_point_connected_event_async(),
-            ).await {
+            )
+            .await
+            {
                 println!("[wifi] setup client event: {event:?}");
             }
             continue;
@@ -869,10 +917,10 @@ async fn run_wifi(wifi: &mut WifiController<'_>, stack: embassy_net::Stack<'stat
             Err(error) => {
                 println!("[wifi] connect failed: {error:?}");
                 let networks = wifi_networks();
-                if let Some(index) = selected_network {
-                    if networks.count > 1 {
-                        selected_network = Some((index + 1) % networks.count as usize);
-                    }
+                if let Some(index) = selected_network
+                    && networks.count > 1
+                {
+                    selected_network = Some((index + 1) % networks.count as usize);
                 }
                 let result = match error {
                     ConnectionError::Failed(info)
@@ -935,7 +983,9 @@ async fn mdns(stack: embassy_net::Stack<'static>) {
         else {
             continue;
         };
-        let Some(config) = stack.config_v4() else { continue };
+        let Some(config) = stack.config_v4() else {
+            continue;
+        };
         if len < 12 || query[2] & 0x80 != 0 {
             continue;
         }
@@ -978,9 +1028,8 @@ async fn mdns(stack: embassy_net::Stack<'static>) {
                 response[size..size + owner.len()].copy_from_slice(owner);
                 size += owner.len();
                 response[size..size + 2].copy_from_slice(&kind.to_be_bytes());
-                response[size + 2..size + 4].copy_from_slice(
-                    &(if kind == 12 { 1u16 } else { 0x8001 }).to_be_bytes(),
-                );
+                response[size + 2..size + 4]
+                    .copy_from_slice(&(if kind == 12 { 1u16 } else { 0x8001 }).to_be_bytes());
                 response[size + 4..size + 8].copy_from_slice(&120u32.to_be_bytes());
                 response[size + 8..size + 10].copy_from_slice(&(data.len() as u16).to_be_bytes());
                 size += 10;
@@ -1011,11 +1060,11 @@ async fn sync_network_clock(stack: embassy_net::Stack<'static>) {
     };
     let mut address = None;
     for server in ["pool.ntp.org", "time.nist.gov"] {
-        if let Ok(addresses) = stack.dns_query(server, DnsQueryType::A).await {
-            if let Some(embassy_net::IpAddress::Ipv4(ip)) = addresses.first().copied() {
-                address = Some(ip);
-                break;
-            }
+        if let Ok(addresses) = stack.dns_query(server, DnsQueryType::A).await
+            && let Some(embassy_net::IpAddress::Ipv4(ip)) = addresses.first().copied()
+        {
+            address = Some(ip);
+            break;
         }
     }
     let Some(address) = address else {
@@ -1053,6 +1102,7 @@ async fn sync_network_clock(stack: embassy_net::Stack<'static>) {
     println!("[clock] SNTP synchronized");
 }
 
+#[cfg(not(feature = "room-e32r24p"))]
 async fn scan(wifi: &mut WifiController<'_>) {
     let options = ScanConfig::default()
         .with_max(8)

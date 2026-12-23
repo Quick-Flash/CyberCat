@@ -21,12 +21,11 @@ use esp_hal::{
         channel::{self, ChannelHW, ChannelIFace},
         timer::{self, TimerIFace},
     },
-    peripherals::{FLASH, GPIO16, GPIO17, LEDC},
+    peripherals::{FLASH, LEDC},
     time::Rate,
     uart::Uart,
 };
 use esp_println::println;
-use static_cell::StaticCell;
 
 const CORNERS: [Point; 4] = [(16, 16), (223, 16), (16, 303), (223, 303)];
 const NOMINAL: [Point; 4] = [(350, 3830), (3700, 3830), (350, 360), (3700, 360)];
@@ -80,14 +79,14 @@ impl Sink for Screen<'_> {
     }
 }
 
+// Only this task borrows the panel, so holding it across calibration's awaits is safe.
+#[allow(clippy::await_holding_refcell_ref)]
 #[embassy_executor::task]
 pub async fn run(
     mut panel: Panel,
     pwm: LEDC<'static>,
     backlight: esp_hal::gpio::AnyPin<'static>,
-    led_red: esp_hal::gpio::AnyPin<'static>,
-    led_green: GPIO16<'static>,
-    led_blue: GPIO17<'static>,
+    leds: [esp_hal::gpio::AnyPin<'static>; 3],
     flash: FLASH<'static>,
     mut serial: Uart<'static, Blocking>,
 ) {
@@ -96,16 +95,18 @@ pub async fn run(
     let (mut journal, loaded, damaged) =
         Journal::open(flash).expect("flash room with partitions-room.csv");
     let mut saved_wifi = loaded.as_ref().map(|save| save.wifi).unwrap_or_default();
-    let mut saved_networks = loaded.as_ref().map(|save| save.networks).unwrap_or_default();
+    let mut saved_networks = loaded
+        .as_ref()
+        .map(|save| save.networks)
+        .unwrap_or_default();
     let new_token = crate::companion::initialize_pair_token(&mut saved_wifi);
     crate::radio::set_wifi_credentials(saved_wifi);
     crate::radio::set_wifi_networks(saved_networks);
     if damaged != 0 {
         println!("Pet journal ignored {damaged} unreadable records");
     }
-    let mut led_red = Output::new(led_red, Level::High, OutputConfig::default());
-    let _led_green = Output::new(led_green, Level::High, OutputConfig::default());
-    let _led_blue = Output::new(led_blue, Level::High, OutputConfig::default());
+    let [mut led_red, _led_green, _led_blue] =
+        leds.map(|led| Output::new(led, Level::High, OutputConfig::default()));
     let mut ledc = Ledc::new(pwm);
     ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
     let mut timer = ledc.timer::<LowSpeed>(timer::Number::Timer0);
@@ -166,11 +167,13 @@ pub async fn run(
     let mut status_revision = u32::MAX;
     let mut device_id_bytes = [0; 12];
     let device_id = crate::companion::device_id(&mut device_id_bytes);
+    #[cfg(not(feature = "board1"))]
     let mut raw = None;
     let mut persist = (corners.is_some() && corners != saved_corners) || new_token;
     let mut pending_save = None;
     let mut restart = Request::None;
     let mut recovery_requested = false;
+    #[cfg(not(feature = "board1"))]
     let mut last_edge = Instant::now();
     let mut brightness = 204;
 
@@ -186,15 +189,15 @@ pub async fn run(
             }
         }
         #[cfg(feature = "board1")]
-        { raw = panel.borrow_mut().sample_touch(); }
+        let raw = panel.borrow_mut().sample_touch();
         #[cfg(not(feature = "board1"))]
         if let Ok(edge) = EDGES.try_receive() {
             last_edge = edge.at;
             raw = edge.raw;
-        } else if raw.is_some() {
-            if let Some(sample) = SAMPLE.try_take().filter(|sample| sample.at >= last_edge) {
-                raw = sample.raw;
-            }
+        } else if raw.is_some()
+            && let Some(sample) = SAMPLE.try_take().filter(|sample| sample.at >= last_edge)
+        {
+            raw = sample.raw;
         }
 
         ui.pet.update();
@@ -213,7 +216,10 @@ pub async fn run(
                 ui.sulk_seconds(sys::millis()),
             );
         }
-        ui.update_wifi_setup(crate::radio::wifi_setup_active(), crate::radio::wifi_result());
+        ui.update_wifi_setup(
+            crate::radio::wifi_setup_active(),
+            crate::radio::wifi_result(),
+        );
         ui.update(raw.map(|point| {
             let (x, y) = calibration.map(point);
             (i32::from(x), i32::from(y))
@@ -235,8 +241,11 @@ pub async fn run(
                     calibration = Calibration::from_corners(points).unwrap();
                     persist = true;
                 }
-                raw = None;
-                last_edge = Instant::now();
+                #[cfg(not(feature = "board1"))]
+                {
+                    raw = None;
+                    last_edge = Instant::now();
+                }
                 ui.redraw_after_calibration();
                 panel.borrow_mut().flush();
             }
@@ -297,7 +306,9 @@ pub async fn run(
                 }
             }
         }
-        if pending_save.is_none() && let Some(request) = crate::recovery_update::REQUEST.try_take() {
+        if pending_save.is_none()
+            && let Some(request) = crate::recovery_update::REQUEST.try_take()
+        {
             crate::recovery_update::install(&mut journal, request, ui.update_scratch()).await;
         }
         if pending_save.is_none() && recovery_requested {
@@ -323,9 +334,8 @@ pub async fn run(
             channel.set_duty_hw(u32::from(brightness));
         }
         let after = Instant::now();
-        let next_poll = (now + Duration::from_millis(4)).min(
-            after + Duration::from_millis(ui.frame_poll_delay(after.as_millis() as u32)),
-        );
+        let next_poll = (now + Duration::from_millis(4))
+            .min(after + Duration::from_millis(ui.frame_poll_delay(after.as_millis() as u32)));
         Timer::at(next_poll.max(after + Duration::from_millis(1))).await;
     }
 }
@@ -353,7 +363,11 @@ fn splash(panel: &mut Panel) {
         gfx.draw_string("CyberCat", WIDTH as i32 / 2, 230);
         gfx.set_font(Font::Font2);
         gfx.set_text_color(rgb(86, 74, 102));
-        gfx.draw_string(concat!("v", env!("CARGO_PKG_VERSION")), WIDTH as i32 / 2, 262);
+        gfx.draw_string(
+            concat!("v", env!("CARGO_PKG_VERSION")),
+            WIDTH as i32 / 2,
+            262,
+        );
         panel.submit(0, WIDTH, y, rows);
     }
     panel.flush();
@@ -393,7 +407,9 @@ async fn calibrate(panel: &mut Panel) -> Option<[(i16, i16); 4]> {
                 }
                 Timer::after_millis(4).await;
             }
-        }).await.ok()?;
+        })
+        .await
+        .ok()?;
         #[cfg(not(feature = "board1"))]
         let raw = with_timeout(Duration::from_secs(12), async {
             let mut held = None;

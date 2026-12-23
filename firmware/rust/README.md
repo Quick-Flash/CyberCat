@@ -48,7 +48,7 @@ Send `T` followed by ten Unix timestamp digits and a newline over UART at 115200
 Run host checks from `firmware/rust`. The drawing comparison uses LovyanGFX 1.3.1 under `build/hostref` at the repository root. See `host/ref/build.sh` for its source location. `host/ui_compare.sh` and `host/ui` compare against the old Arduino screens, which the current layout no longer matches.
 
 ```sh
-cargo +stable test --manifest-path host/sim/Cargo.toml
+cargo xtask test
 host/gfx_compare.sh
 ```
 

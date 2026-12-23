@@ -82,7 +82,6 @@ pub enum Reaction {
     Eat,
     NotHungry,
     Play,
-    TooTired,
     Purr,
     Snore,
     FellAsleep,
@@ -101,11 +100,11 @@ pub struct PetStats {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Purchase {
-    Laser,
-    Perch,
-    Adopt,
-    Feather,
-    Ball,
+    // Bits in saved `purchases`. 1 was a perch, now decor.
+    Laser = 0,
+    Adopt = 2,
+    Feather = 3,
+    Ball = 4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -569,8 +568,7 @@ impl Pet {
                 self.house.cats[0] = kitten();
                 copy_name(&mut self.house.names[0], "CyberCat");
                 for i in 0..self.house.count as usize {
-                    self.house.next_illness[i] =
-                        self.illness_after();
+                    self.house.next_illness[i] = self.illness_after();
                 }
                 for room in 0..self.count() as usize {
                     self.house.decor[room] |= STARTER_DECOR;
@@ -1159,7 +1157,7 @@ impl Pet {
             .wrapping_add((slot32 + 1).wrapping_mul(137))
             .wrapping_mul(2654435761);
         let coats = Coat::COUNT as u32;
-        let step = if day % 2 != 0 { 3 } else { 5 };
+        let step = if !day.is_multiple_of(2) { 3 } else { 5 };
         let coat = Coat::from((day.wrapping_add(slot32 * step) % coats) as u8);
         ShelterCat {
             name: NAMES[(day.wrapping_add(slot32 * 5) % 12) as usize],
@@ -1169,7 +1167,7 @@ impl Pet {
             } else {
                 Gender::Female
             },
-            adult: day.wrapping_add(slot32) % 2 == 0,
+            adult: day.wrapping_add(slot32).is_multiple_of(2),
         }
     }
 
@@ -1332,7 +1330,7 @@ impl Pet {
         for i in 0..self.count() as usize {
             if self.house.mothers[i] != 0 {
                 let mother = (self.house.mothers[i] - 1) as usize;
-                self.house.starts_with_father[i] = self.house.litters[mother] % 2 != 0;
+                self.house.starts_with_father[i] = !self.house.litters[mother].is_multiple_of(2);
                 self.house.litters[mother] += 1;
             }
             if self.house.fathers[i] != 0 {
@@ -1362,7 +1360,7 @@ impl Pet {
             b
         }) + 1;
         self.house.fathers[c] = (if self.gender(a) == Gender::Male { a } else { b }) + 1;
-        self.house.starts_with_father[c] = self.house.litters[ai] % 2 == 0;
+        self.house.starts_with_father[c] = self.house.litters[ai].is_multiple_of(2);
         self.house.affection[c] = 70;
         self.house.coats[c] = self.coat(if random(2) != 0 { a } else { b });
         self.house.features[c].body = self.features(if random(2) != 0 { a } else { b }).body;
@@ -1397,7 +1395,11 @@ impl Pet {
         }
         let handoffs = self.house.cats[cat as usize].age_minutes / (24 * 60)
             + self.house.starts_with_father[cat as usize] as u32;
-        (if handoffs % 2 != 0 { father } else { mother }) - 1
+        (if !handoffs.is_multiple_of(2) {
+            father
+        } else {
+            mother
+        }) - 1
     }
 
     pub fn occupied_rooms(&self) -> u8 {
@@ -1445,7 +1447,6 @@ impl Pet {
     pub fn price(item: Purchase) -> u16 {
         match item {
             Purchase::Laser => 48,
-            Purchase::Perch => 65,
             Purchase::Adopt => 450,
             Purchase::Feather => 38,
             Purchase::Ball => 30,
@@ -1851,18 +1852,22 @@ impl Pet {
         self.save_queued = true;
         true
     }
-
-    /// Before a restart: queue unsaved changes.
-    pub fn save_now(&mut self) {
-        if self.dirty {
-            self.save();
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toys_keep_their_saved_bits() {
+        let mut pet = Pet::new();
+        pet.house.purchases = 0b1000;
+        assert!(pet.owns(Purchase::Feather));
+        assert!(!pet.owns(Purchase::Ball) && !pet.owns(Purchase::Laser));
+        pet.house.purchases = 0b1_0001;
+        assert!(pet.owns(Purchase::Ball) && pet.owns(Purchase::Laser));
+        assert!(!pet.owns(Purchase::Feather));
+    }
 
     #[test]
     fn love_controls_health_decay_and_recovery() {
@@ -1871,7 +1876,12 @@ mod tests {
         pet.house.care_gain = 2;
         let mut cat = kitten();
         cat.sleeping = AWAKE;
-        cat.stats = PetStats { food: 900, fun: 900, energy: 900, health: 500 };
+        cat.stats = PetStats {
+            food: 900,
+            fun: 900,
+            energy: 900,
+            health: 500,
+        };
 
         let mut neglected = cat;
         pet.simulate_minute(&mut neglected, 14);
@@ -1910,9 +1920,15 @@ mod tests {
         assert_eq!(pet.play(0), Reaction::None);
         assert_eq!(pet.stats().fun, 100 + TOY_FUN as i16);
         assert_eq!(pet.play(1), Reaction::Play);
-        assert_eq!(pet.stats().fun, 100 + TOY_FUN as i16 + (PLAY_FUN / 3) as i16);
+        assert_eq!(
+            pet.stats().fun,
+            100 + TOY_FUN as i16 + (PLAY_FUN / 3) as i16
+        );
         assert_eq!(pet.play(3), Reaction::Play);
-        assert_eq!(pet.stats().fun, 100 + TOY_FUN as i16 + (PLAY_FUN / 3 + PLAY_FUN) as i16);
+        assert_eq!(
+            pet.stats().fun,
+            100 + TOY_FUN as i16 + (PLAY_FUN / 3 + PLAY_FUN) as i16
+        );
         assert_eq!(pet.affection(), 14);
     }
 

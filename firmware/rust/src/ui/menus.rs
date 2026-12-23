@@ -1,9 +1,7 @@
 //! Full-screen menus: settings, shop, rooms, items, naming, profile, shelter, stats, clinic.
 
 use super::*;
-use crate::pet::{
-    self, RENAME_PRICE, ROOM_COLORS, SHELTER_COUNT,
-};
+use crate::pet::{self, RENAME_PRICE, ROOM_COLORS, SHELTER_COUNT};
 
 fn title(g: &mut Gfx, text: &str) {
     deck::heading(g, "");
@@ -33,10 +31,25 @@ impl Ui<'_> {
     pub(super) fn draw_options(&mut self, message: Option<&str>) {
         let test = self.pet.test_mode();
         self.present(0, 320, |ui, g| {
-            deck::heading(g, message.unwrap_or(if test { "Test settings" } else { "Setup" }));
-            let clock = if ui.clock_12_hour { "Clock format: AM/PM" } else { "Clock format: 24-hour" };
-            let test_label = if test { "Test controls" } else { "Start test mode" };
-            let reset = if test { "Discard test session" } else { "Reset everything" };
+            deck::heading(
+                g,
+                message.unwrap_or(if test { "Test settings" } else { "Setup" }),
+            );
+            let clock = if ui.clock_12_hour {
+                "Clock format: AM/PM"
+            } else {
+                "Clock format: 24-hour"
+            };
+            let test_label = if test {
+                "Test controls"
+            } else {
+                "Start test mode"
+            };
+            let reset = if test {
+                "Discard test session"
+            } else {
+                "Reset everything"
+            };
             let rows: [(&str, i32); 8] = [
                 ("Get app", APP_ROW_Y),
                 ("Set up Wi-Fi", WIFI_ROW_Y),
@@ -52,16 +65,41 @@ impl Ui<'_> {
                 if i == 6 && !TEST_BUILD {
                     continue;
                 }
-                if test && row >= WIFI_ROW_Y && row < CARE_ROW_Y {
+                if test && (WIFI_ROW_Y..CARE_ROW_Y).contains(&row) {
                     continue;
                 }
                 let danger = row == RESET_ROW_Y;
-                g.fill_round_rect(8, row, W - 16, SETTINGS_ROW_H, 8, if danger { rgb(226, 178, 188) } else { deck::TILE });
-                deck::left(g, Font::SansBold9, if danger { deck::WINE } else { pal::INK }, label, 20, row + SETTINGS_ROW_H / 2);
+                g.fill_round_rect(
+                    8,
+                    row,
+                    W - 16,
+                    SETTINGS_ROW_H,
+                    8,
+                    if danger {
+                        rgb(226, 178, 188)
+                    } else {
+                        deck::TILE
+                    },
+                );
+                deck::left(
+                    g,
+                    Font::SansBold9,
+                    if danger { deck::WINE } else { pal::INK },
+                    label,
+                    20,
+                    row + SETTINGS_ROW_H / 2,
+                );
             }
             if test {
                 deck::center(g, Font::Font2, pal::INK, "Temporary household", W / 2, 96);
-                deck::center(g, Font::Font2, pal::INK, "Cat changes are never saved", W / 2, 118);
+                deck::center(
+                    g,
+                    Font::Font2,
+                    pal::INK,
+                    "Cat changes are never saved",
+                    W / 2,
+                    118,
+                );
             }
             ui.page_nav(g, 3);
         });
@@ -70,10 +108,11 @@ impl Ui<'_> {
     pub(super) fn draw_app_download(&mut self) {
         // QR modules for https://github.com/Quick-Flash/CyberCat/releases, low error correction.
         const MODULES: [u32; 29] = [
-            0x1fdd947f, 0x1056a541, 0x1740505d, 0x174bf75d, 0x175f025d, 0x10579b41, 0x1fd5557f, 0x0011ce00,
-            0x0ab6fbdf, 0x11df54ac, 0x0110c5d4, 0x0a001882, 0x0610a751, 0x11f52b28, 0x0733e66a, 0x09fcc0a7,
-            0x06ab75d5, 0x15ef4e05, 0x05d1a37d, 0x08741c15, 0x1dfae0d5, 0x1f158d00, 0x075dc77f, 0x09195641,
-            0x0df2755d, 0x1618295d, 0x0ffec75d, 0x0ab08741, 0x05ca777f,
+            0x1fdd947f, 0x1056a541, 0x1740505d, 0x174bf75d, 0x175f025d, 0x10579b41, 0x1fd5557f,
+            0x0011ce00, 0x0ab6fbdf, 0x11df54ac, 0x0110c5d4, 0x0a001882, 0x0610a751, 0x11f52b28,
+            0x0733e66a, 0x09fcc0a7, 0x06ab75d5, 0x15ef4e05, 0x05d1a37d, 0x08741c15, 0x1dfae0d5,
+            0x1f158d00, 0x075dc77f, 0x09195641, 0x0df2755d, 0x1618295d, 0x0ffec75d, 0x0ab08741,
+            0x05ca777f,
         ];
         const SIZE: i32 = MODULES.len() as i32;
         const SCALE: i32 = 5;
@@ -91,7 +130,13 @@ impl Ui<'_> {
             for (row, bits) in MODULES.iter().enumerate() {
                 for col in 0..SIZE {
                     if bits & (1 << col) != 0 {
-                        g.fill_rect(X + QUIET + col * SCALE, Y + QUIET + row as i32 * SCALE, SCALE, SCALE, rgb(0, 0, 0));
+                        g.fill_rect(
+                            X + QUIET + col * SCALE,
+                            Y + QUIET + row as i32 * SCALE,
+                            SCALE,
+                            SCALE,
+                            rgb(0, 0, 0),
+                        );
                     }
                 }
             }
@@ -111,72 +156,174 @@ impl Ui<'_> {
             let tabs = ["Stats", "Age/health", "Family"];
             let on = rgb(78, 119, 106);
             for i in 0..3 {
-                test_button(g, BTN_X[i], TEST_TAB_Y, BTN_W, TEST_ROW_H, tabs[i], if i == ui.test_tab as usize { on } else { BUTTON });
+                test_button(
+                    g,
+                    BTN_X[i],
+                    TEST_TAB_Y,
+                    BTN_W,
+                    TEST_ROW_H,
+                    tabs[i],
+                    if i == ui.test_tab as usize {
+                        on
+                    } else {
+                        BUTTON
+                    },
+                );
             }
             let cat = pet.selected();
             let label = text!(38, "{} ({}/{})", pet.name(cat), cat + 1, pet.count());
             arrow_pair(g, TEST_CAT_Y, label.as_str(), "<", ">");
             if ui.test_tab == 0 {
                 let st = pet.stats();
-                let values = [st.food / 10, st.fun / 10, st.energy / 10, st.health / 10, pet.affection() as i16];
+                let values = [
+                    st.food / 10,
+                    st.fun / 10,
+                    st.energy / 10,
+                    st.health / 10,
+                    pet.affection() as i16,
+                ];
                 let names = ["Food", "Play", "Energy", "Health", "Love"];
                 for i in 0..5 {
                     let label = text!(38, "{} {}%", names[i], values[i] as u16);
-                    arrow_pair(g, TEST_FIRST_Y + i as i32 * TEST_ROW_GAP, label.as_str(), "-", "+");
+                    arrow_pair(
+                        g,
+                        TEST_FIRST_Y + i as i32 * TEST_ROW_GAP,
+                        label.as_str(),
+                        "-",
+                        "+",
+                    );
                 }
             } else if ui.test_tab == 1 {
                 let label = text!(38, "{} days old", pet.age_minutes() / 1440);
                 arrow_pair(g, TEST_FIRST_Y, label.as_str(), "-1 day", "+1 day");
                 let ages = ["Kitten", "Young", "Adult"];
                 let health = ["Healthy", "Sick", "Needs vet"];
-                let illness = if pet.needs_vet(cat) { 2 } else if pet.sick(cat) { 1 } else { 0 };
+                let illness = if pet.needs_vet(cat) {
+                    2
+                } else if pet.sick(cat) {
+                    1
+                } else {
+                    0
+                };
                 for i in 0..3 {
-                    test_button(g, BTN_X[i], TEST_FIRST_Y + TEST_ROW_GAP, BTN_W, TEST_ROW_H, ages[i],
-                        if i == pet.stage() as usize { on } else { BUTTON });
-                    test_button(g, BTN_X[i], TEST_FIRST_Y + 3 * TEST_ROW_GAP, BTN_W, TEST_ROW_H, health[i],
-                        if i == illness { on } else { BUTTON });
+                    test_button(
+                        g,
+                        BTN_X[i],
+                        TEST_FIRST_Y + TEST_ROW_GAP,
+                        BTN_W,
+                        TEST_ROW_H,
+                        ages[i],
+                        if i == pet.stage() as usize {
+                            on
+                        } else {
+                            BUTTON
+                        },
+                    );
+                    test_button(
+                        g,
+                        BTN_X[i],
+                        TEST_FIRST_Y + 3 * TEST_ROW_GAP,
+                        BTN_W,
+                        TEST_ROW_H,
+                        health[i],
+                        if i == illness { on } else { BUTTON },
+                    );
                 }
             } else {
                 if pet.count() > 1 {
                     arrow_pair(g, TEST_FIRST_Y, "", "<", ">");
                     g.set_font(Font::Font0);
                     g.draw_string(pet.name(ui.test_other), W / 2, TEST_FIRST_Y + 6);
-                    let label = text!(38, "{}  {:+}", pet.relationship_label(cat, ui.test_other), pet.bond(cat, ui.test_other));
+                    let label = text!(
+                        38,
+                        "{}  {:+}",
+                        pet.relationship_label(cat, ui.test_other),
+                        pet.bond(cat, ui.test_other)
+                    );
                     g.draw_string(label.as_str(), W / 2, TEST_FIRST_Y + 18);
                     g.set_font(Font::Font2);
                 } else {
                     g.set_text_color(pal::INK);
-                    g.draw_string("Add an adult to test relationships", W / 2, TEST_FIRST_Y + TEST_ROW_H / 2);
+                    g.draw_string(
+                        "Add an adult to test relationships",
+                        W / 2,
+                        TEST_FIRST_Y + TEST_ROW_H / 2,
+                    );
                 }
                 let actions = ["Friends", "Pair", "Have kitten"];
                 for i in 0..3 {
-                    test_button(g, BTN_X[i], TEST_FIRST_Y + TEST_ROW_GAP, BTN_W, TEST_ROW_H, actions[i],
-                        if pet.count() > 1 { BUTTON } else { rgb(138, 125, 140) });
+                    test_button(
+                        g,
+                        BTN_X[i],
+                        TEST_FIRST_Y + TEST_ROW_GAP,
+                        BTN_W,
+                        TEST_ROW_H,
+                        actions[i],
+                        if pet.count() > 1 {
+                            BUTTON
+                        } else {
+                            rgb(138, 125, 140)
+                        },
+                    );
                 }
-                test_button(g, 14, TEST_FIRST_Y + 2 * TEST_ROW_GAP, 102, TEST_ROW_H, "Add female", BUTTON);
-                test_button(g, 124, TEST_FIRST_Y + 2 * TEST_ROW_GAP, 102, TEST_ROW_H, "Add male", BUTTON);
+                test_button(
+                    g,
+                    14,
+                    TEST_FIRST_Y + 2 * TEST_ROW_GAP,
+                    102,
+                    TEST_ROW_H,
+                    "Add female",
+                    BUTTON,
+                );
+                test_button(
+                    g,
+                    124,
+                    TEST_FIRST_Y + 2 * TEST_ROW_GAP,
+                    102,
+                    TEST_ROW_H,
+                    "Add male",
+                    BUTTON,
+                );
             }
             g.set_text_color(pal::INK);
             g.set_font(Font::Font0);
-            g.draw_string(message.unwrap_or("Unlimited coins. Temporary changes."), W / 2, 251);
+            g.draw_string(
+                message.unwrap_or("Unlimited coins. Temporary changes."),
+                W / 2,
+                251,
+            );
             g.set_font(Font::Font2);
             test_button(g, 14, BACK_ROW_Y, 102, OPTION_ROW_H, "Back to room", BUTTON);
-            test_button(g, 124, BACK_ROW_Y, 102, OPTION_ROW_H, "Discard & exit", rgb(151, 61, 77));
+            test_button(
+                g,
+                124,
+                BACK_ROW_Y,
+                102,
+                OPTION_ROW_H,
+                "Discard & exit",
+                rgb(151, 61, 77),
+            );
         });
     }
 
     pub(super) fn press_test(&mut self, x: i32, y: i32) {
         let cat = self.pet.selected() as i32;
         let count = self.pet.count() as i32;
-        let arrow = if (14..57).contains(&x) { -1 } else if (183..226).contains(&x) { 1 } else { 0 };
+        let arrow = if (14..57).contains(&x) {
+            -1
+        } else if (183..226).contains(&x) {
+            1
+        } else {
+            0
+        };
         let mut column = -1;
-        for i in 0..3 {
-            if x >= BTN_X[i] && x < BTN_X[i] + BTN_W {
+        for (i, left) in BTN_X.into_iter().enumerate() {
+            if (left..left + BTN_W).contains(&x) {
                 column = i as i32;
             }
         }
         let mut message = None;
-        if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+        if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
             if (124..226).contains(&x) {
                 self.request = Request::Restart;
                 return;
@@ -188,9 +335,9 @@ impl Ui<'_> {
             }
             return;
         }
-        if column >= 0 && y >= TEST_TAB_Y && y < TEST_TAB_Y + TEST_ROW_H {
+        if column >= 0 && (TEST_TAB_Y..TEST_TAB_Y + TEST_ROW_H).contains(&y) {
             self.test_tab = column as u8;
-        } else if arrow != 0 && y >= TEST_CAT_Y && y < TEST_CAT_Y + TEST_ROW_H {
+        } else if arrow != 0 && (TEST_CAT_Y..TEST_CAT_Y + TEST_ROW_H).contains(&y) {
             self.pet.select(((cat + count + arrow) % count) as u8);
         } else {
             if y < TEST_FIRST_Y || (y - TEST_FIRST_Y) % TEST_ROW_GAP >= TEST_ROW_H {
@@ -199,12 +346,19 @@ impl Ui<'_> {
             let row = (y - TEST_FIRST_Y) / TEST_ROW_GAP;
             let tab = self.test_tab;
             if tab == 0 && row < 5 && arrow != 0 {
-                let stat = [pet::TestStat::Food, pet::TestStat::Fun, pet::TestStat::Energy, pet::TestStat::Health, pet::TestStat::Love][row as usize];
+                let stat = [
+                    pet::TestStat::Food,
+                    pet::TestStat::Fun,
+                    pet::TestStat::Energy,
+                    pet::TestStat::Health,
+                    pet::TestStat::Love,
+                ][row as usize];
                 self.pet.change_test_stat(stat, arrow * 10);
             } else if tab == 1 && row == 0 && arrow != 0 {
                 self.pet.change_test_age(arrow);
             } else if tab == 1 && row == 1 && column >= 0 {
-                self.pet.set_test_age([Stage::Kitten, Stage::Young, Stage::Adult][column as usize]);
+                self.pet
+                    .set_test_age([Stage::Kitten, Stage::Young, Stage::Adult][column as usize]);
             } else if tab == 1 && row == 3 && column >= 0 {
                 self.pet.set_test_illness(column != 0, column == 2);
             } else if tab == 2 && row == 0 && count > 1 && arrow != 0 {
@@ -216,13 +370,21 @@ impl Ui<'_> {
                 }
             } else if tab == 2 && row == 1 && column >= 0 {
                 message = Some(if count > 1 {
-                    let action = [pet::TestRelationship::Friends, pet::TestRelationship::Pair, pet::TestRelationship::Kitten][column as usize];
+                    let action = [
+                        pet::TestRelationship::Friends,
+                        pet::TestRelationship::Pair,
+                        pet::TestRelationship::Kitten,
+                    ][column as usize];
                     self.pet.test_relationship(self.test_other, action)
                 } else {
                     "Add another cat first"
                 });
-            } else if tab == 2 && row == 2 && (14..226).contains(&x) && (x < 116 || x >= 124) {
-                if self.pet.add_test_cat(if x < 116 { Gender::Female } else { Gender::Male }) {
+            } else if tab == 2 && row == 2 && (14..226).contains(&x) && !(116..124).contains(&x) {
+                if self.pet.add_test_cat(if x < 116 {
+                    Gender::Female
+                } else {
+                    Gender::Male
+                }) {
                     self.test_other = self.pet.count() - 1;
                     message = Some("Adult added. See Cats");
                 } else {
@@ -248,26 +410,55 @@ impl Ui<'_> {
             g.set_font(Font::SansBold9);
             g.draw_string("Save & Back", W / 2, BACK_ROW_Y + OPTION_ROW_H / 2);
         }
-        let labels = ["Day brightness", "Night brightness", "Night starts", "Night ends"];
+        let labels = [
+            "Day brightness",
+            "Night brightness",
+            "Night starts",
+            "Night ends",
+        ];
         let b = self.backlight;
         let values = [b.day, b.night, b.start, b.end];
         g.set_font(Font::Font2);
         for i in 0..4 {
             let y = LIGHT_CONTROL_Y + i as i32 * LIGHT_CONTROL_GAP;
-            g.fill_round_rect(14 + LIGHT_BUTTON_W + 4, y, W - 2 * (14 + LIGHT_BUTTON_W + 4), LIGHT_CONTROL_H, 5,
-                if self.backlight_preview == i as i8 { rgb(176, 208, 176) } else { deck::TILE });
+            g.fill_round_rect(
+                14 + LIGHT_BUTTON_W + 4,
+                y,
+                W - 2 * (14 + LIGHT_BUTTON_W + 4),
+                LIGHT_CONTROL_H,
+                5,
+                if self.backlight_preview == i as i8 {
+                    rgb(176, 208, 176)
+                } else {
+                    deck::TILE
+                },
+            );
             g.set_text_color(pal::INK);
             g.draw_string(labels[i], W / 2, y + 9);
             let value = if i < 2 {
                 text!(12, "{}%", values[i])
             } else {
-                let (digits, period) = format_clock(Some(values[i] as i32 * 30), self.clock_12_hour);
-                text!(12, "{}{}{}", digits.as_str(), if period.is_empty() { "" } else { " " }, period)
+                let (digits, period) =
+                    format_clock(Some(values[i] as i32 * 30), self.clock_12_hour);
+                text!(
+                    12,
+                    "{}{}{}",
+                    digits.as_str(),
+                    if period.is_empty() { "" } else { " " },
+                    period
+                )
             };
             g.draw_string(value.as_str(), W / 2, y + 25);
             if full {
                 g.fill_round_rect(14, y, LIGHT_BUTTON_W, LIGHT_CONTROL_H, 5, BUTTON);
-                g.fill_round_rect(W - 14 - LIGHT_BUTTON_W, y, LIGHT_BUTTON_W, LIGHT_CONTROL_H, 5, BUTTON);
+                g.fill_round_rect(
+                    W - 14 - LIGHT_BUTTON_W,
+                    y,
+                    LIGHT_BUTTON_W,
+                    LIGHT_CONTROL_H,
+                    5,
+                    BUTTON,
+                );
                 g.set_text_color(CREAM);
                 g.draw_string("-", 14 + LIGHT_BUTTON_W / 2, y + LIGHT_CONTROL_H / 2);
                 g.draw_string("+", W - 14 - LIGHT_BUTTON_W / 2, y + LIGHT_CONTROL_H / 2);
@@ -275,10 +466,31 @@ impl Ui<'_> {
         }
         let schedule_y = LIGHT_CONTROL_Y + 4 * LIGHT_CONTROL_GAP;
         let enabled = b.enabled != 0;
-        g.fill_round_rect(14, schedule_y, W - 28, LIGHT_CONTROL_H, 5, if enabled { rgb(78, 119, 106) } else { BUTTON });
+        g.fill_round_rect(
+            14,
+            schedule_y,
+            W - 28,
+            LIGHT_CONTROL_H,
+            5,
+            if enabled { rgb(78, 119, 106) } else { BUTTON },
+        );
         g.set_text_color(CREAM);
-        g.draw_string(if enabled { "Night schedule: On" } else { "Night schedule: Off" }, W / 2, schedule_y + LIGHT_CONTROL_H / 2);
-        g.fill_rect(0, schedule_y + LIGHT_CONTROL_H, W, BACK_ROW_Y - schedule_y - LIGHT_CONTROL_H, BG);
+        g.draw_string(
+            if enabled {
+                "Night schedule: On"
+            } else {
+                "Night schedule: Off"
+            },
+            W / 2,
+            schedule_y + LIGHT_CONTROL_H / 2,
+        );
+        g.fill_rect(
+            0,
+            schedule_y + LIGHT_CONTROL_H,
+            W,
+            BACK_ROW_Y - schedule_y - LIGHT_CONTROL_H,
+            BG,
+        );
         g.set_text_color(pal::INK);
         if save_failed {
             g.draw_string("Could not save. Tap to retry.", W / 2, 258);
@@ -298,12 +510,35 @@ impl Ui<'_> {
                 let y = 72 + control * 82;
                 let selected = if control != 0 { gain } else { drain };
                 g.set_text_color(pal::INK);
-                g.draw_string(if control != 0 { "Recovery and gains" } else { "Stat drain and losses" }, W / 2, y);
+                g.draw_string(
+                    if control != 0 {
+                        "Recovery and gains"
+                    } else {
+                        "Stat drain and losses"
+                    },
+                    W / 2,
+                    y,
+                );
                 for level in 0..pet::CARE_LEVELS {
                     let x = 10 + level as i32 * 44;
-                    g.fill_round_rect(x, y + 15, 41, 36, 5, if level == selected { rgb(78, 119, 106) } else { BUTTON });
+                    g.fill_round_rect(
+                        x,
+                        y + 15,
+                        41,
+                        36,
+                        5,
+                        if level == selected {
+                            rgb(78, 119, 106)
+                        } else {
+                            BUTTON
+                        },
+                    );
                     g.set_text_color(CREAM);
-                    let pct = if control != 0 { Pet::gain_percent(level) } else { Pet::drain_percent(level) };
+                    let pct = if control != 0 {
+                        Pet::gain_percent(level)
+                    } else {
+                        Pet::drain_percent(level)
+                    };
                     g.draw_string(text!(6, "{}%", pct).as_str(), x + 20, y + 33);
                 }
             }
@@ -324,7 +559,14 @@ impl Ui<'_> {
                 g.fill_round_rect(x, y, 100, 44, 8, ROOM_PAINTS[i]);
                 if i == current {
                     for inset in 0..3 {
-                        g.draw_round_rect(x - 3 + inset, y - 3 + inset, 106 - 2 * inset, 50 - 2 * inset, 10 - inset, deck::GOLD);
+                        g.draw_round_rect(
+                            x - 3 + inset,
+                            y - 3 + inset,
+                            106 - 2 * inset,
+                            50 - 2 * inset,
+                            10 - inset,
+                            deck::GOLD,
+                        );
                     }
                 }
                 g.set_text_color(pal::INK);
@@ -339,7 +581,8 @@ impl Ui<'_> {
     }
 
     pub(super) fn shows_decor(&self, item: Decor) -> bool {
-        (self.mode == Mode::PlaceDecor && self.placing_decor == item) || self.pet.decor_placed(self.room_cat, item)
+        (self.mode == Mode::PlaceDecor && self.placing_decor == item)
+            || self.pet.decor_placed(self.room_cat, item)
     }
 
     pub(super) fn decor_x(&self, item: Decor) -> i32 {
@@ -356,14 +599,43 @@ impl Ui<'_> {
         let removable = self.pet.decor_placed(self.room_cat, item);
         let g = &mut self.lcd;
         g.fill_rect(0, STAGE_Y + STAGE_H, W, 320 - STAGE_Y - STAGE_H, BG);
-        deck::center(g, Font::SansBold12, pal::INK, DECOR_ITEMS[item as usize], W / 2, 224);
-        deck::center(g, Font::Font2, pal::INK, message.unwrap_or("Drag it to its place"), W / 2, 247);
-        let save = if owned { text!(18, "Place") } else { text!(18, "Place {}c", Pet::decor_price(item)) };
-        let buttons = [Some("Back"), if removable { Some("Remove") } else { None }, Some(save.as_str())];
+        deck::center(
+            g,
+            Font::SansBold12,
+            pal::INK,
+            DECOR_ITEMS[item as usize],
+            W / 2,
+            224,
+        );
+        deck::center(
+            g,
+            Font::Font2,
+            pal::INK,
+            message.unwrap_or("Drag it to its place"),
+            W / 2,
+            247,
+        );
+        let save = if owned {
+            text!(18, "Place")
+        } else {
+            text!(18, "Place {}c", Pet::decor_price(item))
+        };
+        let buttons = [
+            Some("Back"),
+            if removable { Some("Remove") } else { None },
+            Some(save.as_str()),
+        ];
         for (i, button) in buttons.iter().enumerate() {
             let Some(label) = button else { continue };
             let i = i as i32;
-            g.fill_round_rect(5 + i * 79, BTN_Y, 72, BTN_H, 8, if i == 2 { rgb(62, 112, 91) } else { BUTTON });
+            g.fill_round_rect(
+                5 + i * 79,
+                BTN_Y,
+                72,
+                BTN_H,
+                8,
+                if i == 2 { rgb(62, 112, 91) } else { BUTTON },
+            );
             g.set_text_color(CREAM);
             g.draw_string(label, 41 + i * 79, BTN_Y + BTN_H / 2);
         }
@@ -375,7 +647,15 @@ impl Ui<'_> {
             ui.draw_room(g, ui.darkness);
             let marker = rgb(252, 247, 221);
             let x = ui.decor_preview_x;
-            g.fill_triangle(x - 5, ROOM_FLOOR_Y + 12, x + 5, ROOM_FLOOR_Y + 12, x, ROOM_FLOOR_Y + 4, marker);
+            g.fill_triangle(
+                x - 5,
+                ROOM_FLOOR_Y + 12,
+                x + 5,
+                ROOM_FLOOR_Y + 12,
+                x,
+                ROOM_FLOOR_Y + 4,
+                marker,
+            );
         });
     }
 
@@ -391,11 +671,11 @@ impl Ui<'_> {
     }
 
     pub(super) fn press_placement(&mut self, x: i32, y: i32) {
-        if y >= STAGE_Y && y < STAGE_Y + STAGE_H {
+        if (STAGE_Y..STAGE_Y + STAGE_H).contains(&y) {
             self.move_placement(x);
             return;
         }
-        if y < BTN_Y || y >= BTN_Y + BTN_H {
+        if !(BTN_Y..BTN_Y + BTN_H).contains(&y) {
             return;
         }
         if x < 79 {
@@ -407,7 +687,12 @@ impl Ui<'_> {
         if !place && !self.pet.decor_placed(self.room_cat, self.placing_decor) {
             return;
         }
-        if !self.pet.set_decor(self.room_cat, self.placing_decor, self.decor_preview_x as u8, place) {
+        if !self.pet.set_decor(
+            self.room_cat,
+            self.placing_decor,
+            self.decor_preview_x as u8,
+            place,
+        ) {
             self.draw_placement(Some("Need coins or save unavailable"));
             return;
         }
@@ -462,7 +747,14 @@ impl Ui<'_> {
 
     pub(super) fn draw_name(&mut self) {
         let g = &mut self.lcd;
-        title(g, if self.creating_cat { "Name cat" } else { "Rename cat" });
+        title(
+            g,
+            if self.creating_cat {
+                "Name cat"
+            } else {
+                "Rename cat"
+            },
+        );
         g.set_font(Font::Font2);
         g.set_text_color(CREAM);
         for (i, &key) in KEYS.iter().enumerate() {
@@ -484,7 +776,15 @@ impl Ui<'_> {
             g.draw_string("Cancel", 63, BACK_ROW_Y + OPTION_ROW_H / 2);
         }
         let confirm = text!(20, "Pay {} coins", RENAME_PRICE);
-        g.draw_string(if self.creating_cat { "Next" } else { confirm.as_str() }, 177, BACK_ROW_Y + OPTION_ROW_H / 2);
+        g.draw_string(
+            if self.creating_cat {
+                "Next"
+            } else {
+                confirm.as_str()
+            },
+            177,
+            BACK_ROW_Y + OPTION_ROW_H / 2,
+        );
         self.draw_name_entry(None);
     }
 
@@ -528,7 +828,10 @@ impl Ui<'_> {
             g.fill_screen(BG);
             g.fill_round_rect(24, 3, W - 48, 77, 12, deck::wall(ROOM_PAINTS[0]));
             g.fill_ellipse(W / 2 + 9, 72, 38, 4, shade(deck::wall(ROOM_PAINTS[0])));
-            let mut preview = CatPose { scale: 0.65, ..CatPose::default() };
+            let mut preview = CatPose {
+                scale: 0.65,
+                ..CatPose::default()
+            };
             color_cat(&mut preview, ui.draft_coat, ui.draft_features);
             art::draw_cat_sitting(g, W / 2 - 5, 73, &preview);
             g.set_font(Font::Font2);
@@ -549,7 +852,11 @@ impl Ui<'_> {
                 g.draw_string("<", 35, y + PROFILE_ROW_H / 2);
                 g.draw_string(">", 205, y + PROFILE_ROW_H / 2);
                 g.set_text_color(pal::INK);
-                g.draw_string(text!(26, "{} {}", labels[row], values[row]).as_str(), W / 2, y + PROFILE_ROW_H / 2);
+                g.draw_string(
+                    text!(26, "{} {}", labels[row], values[row]).as_str(),
+                    W / 2,
+                    y + PROFILE_ROW_H / 2,
+                );
             }
         });
         if full || message.is_some() {
@@ -564,7 +871,11 @@ impl Ui<'_> {
                     let x = if i != 0 { 128 } else { 14 };
                     g.fill_round_rect(x, BACK_ROW_Y - footer_y, 98, OPTION_ROW_H, 8, BUTTON);
                     g.set_text_color(CREAM);
-                    g.draw_string(if i != 0 { "Start" } else { "Back" }, x + 49, BACK_ROW_Y - footer_y + OPTION_ROW_H / 2);
+                    g.draw_string(
+                        if i != 0 { "Start" } else { "Back" },
+                        x + 49,
+                        BACK_ROW_Y - footer_y + OPTION_ROW_H / 2,
+                    );
                 }
             });
         }
@@ -576,14 +887,39 @@ impl Ui<'_> {
             title(g, "Cat shelter");
             g.set_font(Font::Font2);
             g.set_text_color(pal::INK);
-            g.draw_string(text!(45, "{} coins to adopt  |  {} saved", Pet::price(Purchase::Adopt), pet.coins()).as_str(), W / 2, 49);
+            g.draw_string(
+                text!(
+                    45,
+                    "{} coins to adopt  |  {} saved",
+                    Pet::price(Purchase::Adopt),
+                    pet.coins()
+                )
+                .as_str(),
+                W / 2,
+                49,
+            );
             for slot in 0..SHELTER_COUNT {
                 let y = SHOP_ROW_Y + slot as i32 * SHOP_ROW_GAP;
                 let cat = Pet::shelter_cat(ui.shelter_day, slot);
                 let available = pet.shelter_available(ui.shelter_day, slot);
-                g.fill_round_rect(14, y, W - 28, OPTION_ROW_H, 8,
-                    if !available { rgb(140, 126, 160) } else if slot as i8 == ui.shelter_selection { rgb(78, 119, 106) } else { BUTTON });
-                let mut preview = CatPose { scale: if cat.adult { 0.42 } else { 0.34 }, ..CatPose::default() };
+                g.fill_round_rect(
+                    14,
+                    y,
+                    W - 28,
+                    OPTION_ROW_H,
+                    8,
+                    if !available {
+                        rgb(140, 126, 160)
+                    } else if slot as i8 == ui.shelter_selection {
+                        rgb(78, 119, 106)
+                    } else {
+                        BUTTON
+                    },
+                );
+                let mut preview = CatPose {
+                    scale: if cat.adult { 0.42 } else { 0.34 },
+                    ..CatPose::default()
+                };
                 color_cat(&mut preview, cat.coat, Pet::default_features(cat.coat));
                 art::draw_cat_sitting(g, 44, y + 44, &preview);
                 g.set_font(Font::SansBold9);
@@ -592,9 +928,26 @@ impl Ui<'_> {
                 g.draw_string(cat.name, 78, y + 14);
                 g.set_font(Font::Font2);
                 g.draw_string(COAT_NAMES[cat.coat as usize], 78, y + 28);
-                let text = text!(45, "{} {}", if cat.gender == Gender::Male { "Male" } else { "Female" }, if cat.adult { "adult" } else { "kitten" });
+                let text = text!(
+                    45,
+                    "{} {}",
+                    if cat.gender == Gender::Male {
+                        "Male"
+                    } else {
+                        "Female"
+                    },
+                    if cat.adult { "adult" } else { "kitten" }
+                );
                 g.set_font(Font::Font0);
-                g.draw_string(if available { text.as_str() } else { "Adopted today" }, 78, y + 41);
+                g.draw_string(
+                    if available {
+                        text.as_str()
+                    } else {
+                        "Adopted today"
+                    },
+                    78,
+                    y + 41,
+                );
             }
             g.set_text_datum(Datum::MiddleCenter);
             g.set_text_color(pal::INK);
@@ -615,7 +968,11 @@ impl Ui<'_> {
             g.set_text_color(CREAM);
             for i in 0..3 {
                 g.fill_round_rect(BTN_X[i], BACK_ROW_Y, BTN_W, OPTION_ROW_H, 8, BUTTON);
-                g.draw_string(buttons[i], BTN_X[i] + BTN_W / 2, BACK_ROW_Y + OPTION_ROW_H / 2);
+                g.draw_string(
+                    buttons[i],
+                    BTN_X[i] + BTN_W / 2,
+                    BACK_ROW_Y + OPTION_ROW_H / 2,
+                );
             }
         });
     }
@@ -645,7 +1002,15 @@ impl Ui<'_> {
             title(g, "Rehome a cat");
             g.set_font(Font::Font2);
             g.set_text_color(pal::INK);
-            g.draw_string(if first >= 0 { "Choose a cat" } else { "Keep at least one cat" }, W / 2, 50);
+            g.draw_string(
+                if first >= 0 {
+                    "Choose a cat"
+                } else {
+                    "Keep at least one cat"
+                },
+                W / 2,
+                50,
+            );
             g.set_text_color(CREAM);
             for (row, &cat) in cats.iter().enumerate() {
                 if cat < 0 {
@@ -653,7 +1018,12 @@ impl Ui<'_> {
                 }
                 let y = ITEM_ROW_Y + row as i32 * ITEM_ROW_GAP;
                 g.fill_round_rect(14, y, W - 28, ITEM_ROW_H, 7, BUTTON);
-                let label = text!(28, "{}  |  {}", pet.name(cat as u8), stage_name(pet.stage_of(cat as u8)));
+                let label = text!(
+                    28,
+                    "{}  |  {}",
+                    pet.name(cat as u8),
+                    stage_name(pet.stage_of(cat as u8))
+                );
                 g.draw_string(label.as_str(), W / 2, y + ITEM_ROW_H / 2);
             }
             if page > 0 {
@@ -678,7 +1048,10 @@ impl Ui<'_> {
             g.set_text_color(CREAM);
             g.set_font(Font::SansBold12);
             g.draw_string("Rehome this cat?", W / 2, 70);
-            let mut preview = CatPose { scale: cat_scale(pet.stage_of(cat)), ..CatPose::default() };
+            let mut preview = CatPose {
+                scale: cat_scale(pet.stage_of(cat)),
+                ..CatPose::default()
+            };
             dress_cat(&mut preview, pet, cat);
             art::draw_cat_sitting(g, W / 2, 159, &preview);
             g.draw_string(pet.name(cat), W / 2, 182);
@@ -703,10 +1076,18 @@ impl Ui<'_> {
             if i >= cat {
                 let live = i < count;
                 // i + 1 stays in range whenever i < count < N.
-                self.balls[i] = if live { self.balls[i + 1] } else { RoomBall::default() };
+                self.balls[i] = if live {
+                    self.balls[i + 1]
+                } else {
+                    RoomBall::default()
+                };
                 self.room_light[i] = live && self.room_light[i + 1];
                 self.room_shade[i] = live && self.room_shade[i + 1];
-                self.interactions[i] = if live { self.interactions[i + 1] } else { Interaction::default() };
+                self.interactions[i] = if live {
+                    self.interactions[i + 1]
+                } else {
+                    Interaction::default()
+                };
                 self.wishes[i] = if live { self.wishes[i + 1] } else { Wish::None };
                 self.wish_at[i] = if live { self.wish_at[i + 1] } else { 0 };
                 self.gold_at[i] = if live { self.gold_at[i + 1] } else { 0 };

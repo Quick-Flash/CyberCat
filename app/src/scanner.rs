@@ -49,7 +49,11 @@ pub fn save_board(address: &str, token: &str, ble: &str) -> Result<(), String> {
             activity.as_ref(),
             jni_str!("saveBoard"),
             jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
-            &[JValue::Object(address.as_ref()), JValue::Object(token.as_ref()), JValue::Object(ble.as_ref())],
+            &[
+                JValue::Object(address.as_ref()),
+                JValue::Object(token.as_ref()),
+                JValue::Object(ble.as_ref()),
+            ],
         )?;
         Ok(())
     })
@@ -62,7 +66,13 @@ pub fn ble_allowed() -> Result<bool, String> {
     vm.attach_current_thread(|env| {
         let raw = app.activity_as_ptr().cast();
         let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
-        env.call_method(activity.as_ref(), jni_str!("bleAllowed"), jni_sig!("()Z"), &[])?.z()
+        env.call_method(
+            activity.as_ref(),
+            jni_str!("bleAllowed"),
+            jni_sig!("()Z"),
+            &[],
+        )?
+        .z()
     })
     .map_err(|error: jni::errors::Error| error.to_string())
 }
@@ -74,7 +84,12 @@ pub fn request_ble() -> Result<(), String> {
     vm.attach_current_thread(|env| {
         let raw = app.activity_as_ptr().cast();
         let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
-        env.call_method(activity.as_ref(), jni_str!("requestBle"), jni_sig!("()V"), &[])?;
+        env.call_method(
+            activity.as_ref(),
+            jni_str!("requestBle"),
+            jni_sig!("()V"),
+            &[],
+        )?;
         Ok(())
     })
     .map_err(|error: jni::errors::Error| error.to_string())
@@ -146,7 +161,10 @@ pub fn setup_wifi(ssid: &str, password: &str) -> Result<(), String> {
             activity.as_ref(),
             jni_str!("setupWifi"),
             jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
-            &[JValue::Object(ssid.as_ref()), JValue::Object(password.as_ref())],
+            &[
+                JValue::Object(ssid.as_ref()),
+                JValue::Object(password.as_ref()),
+            ],
         )?;
         Ok(())
     })
@@ -178,7 +196,12 @@ pub fn installed_version() -> Result<u64, String> {
         let raw = app.activity_as_ptr().cast();
         let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
         let code = env
-            .call_method(activity.as_ref(), jni_str!("installedVersion"), jni_sig!("()J"), &[])?
+            .call_method(
+                activity.as_ref(),
+                jni_str!("installedVersion"),
+                jni_sig!("()J"),
+                &[],
+            )?
             .j()?;
         Ok(code as u64)
     })
@@ -201,7 +224,7 @@ pub fn install_update(path: &str) -> Result<String, String> {
                 &[JValue::Object(path.as_ref())],
             )?
             .l()?;
-        Ok(env.cast_local::<JString>(result)?.try_to_string(env)?)
+        env.cast_local::<JString>(result)?.try_to_string(env)
     })
     .map_err(|error: jni::errors::Error| error.to_string())
 }
@@ -235,7 +258,12 @@ pub fn current_wifi() -> Result<String, String> {
         let raw = app.activity_as_ptr().cast();
         let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
         let result = env
-            .call_method(activity.as_ref(), jni_str!("currentWifi"), jni_sig!("()Ljava/lang/String;"), &[])?
+            .call_method(
+                activity.as_ref(),
+                jni_str!("currentWifi"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
             .l()?;
         env.cast_local::<JString>(result)?.try_to_string(env)
     })
@@ -272,8 +300,18 @@ pub fn install_firmware(path: &str, device_id: &str) -> Result<String, String> {
         let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
         let path = JString::from_str(env, path)?;
         let device_id = JString::from_str(env, device_id)?;
-        let result = env.call_method(activity.as_ref(), jni_str!("installFirmware"),
-            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"), &[JValue::Object(path.as_ref()), JValue::Object(device_id.as_ref())])?.l()?;
+        let result = env
+            .call_method(
+                activity.as_ref(),
+                jni_str!("installFirmware"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
+                &[
+                    JValue::Object(path.as_ref()),
+                    JValue::Object(device_id.as_ref()),
+                ],
+            )?
+            .l()?;
         JString::cast_local(env, result)?.try_to_string(env)
-    }).map_err(|error: jni::errors::Error| error.to_string())
+    })
+    .map_err(|error: jni::errors::Error| error.to_string())
 }

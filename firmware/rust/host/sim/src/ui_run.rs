@@ -123,7 +123,7 @@ impl Run {
         let pixels = self.screen.borrow();
         let mut out = Vec::with_capacity(240 * 320 * 3 + 20);
         write!(out, "P6\n240 320\n255\n").unwrap();
-        for pixel in pixels.chunks_exact(2) {
+        for pixel in pixels.as_chunks::<2>().0 {
             let (r, g, b) = gfx::rgb888(u16::from_be_bytes([pixel[0], pixel[1]]));
             out.extend_from_slice(&[r, g, b]);
         }
@@ -255,8 +255,13 @@ pub fn run(script: &str, out: &str) {
                 let cat = run.ui.pet.selected();
                 run.ui.pet.make_wish(cat, n(1) as u8, n(2) as u8, n(3) != 0);
             }
-            "born" => run.ui.pet.house.life.cats[run.ui.pet.selected() as usize].born -= n(1) as u16,
-            "played" => run.ui.pet.house.cats[run.ui.pet.selected() as usize].age_minutes += n(1) as u32 * 1440,
+            "born" => {
+                run.ui.pet.house.life.cats[run.ui.pet.selected() as usize].born -= n(1) as u16
+            }
+            "played" => {
+                run.ui.pet.house.cats[run.ui.pet.selected() as usize].age_minutes +=
+                    n(1) as u32 * 1440
+            }
             _ => panic!("bad script line: {line}"),
         }
     }

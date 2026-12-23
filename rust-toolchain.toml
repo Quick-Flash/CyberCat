@@ -1,0 +1,5 @@
+# One toolchain for the app, the simulator, and xtask, here and in CI. Firmware uses `cargo +esp`.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+targets = ["aarch64-linux-android", "x86_64-linux-android"]

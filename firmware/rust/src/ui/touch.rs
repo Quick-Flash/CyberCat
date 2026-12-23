@@ -7,7 +7,9 @@ use crate::math::hypotf;
 impl Ui<'_> {
     fn hit_test(&self, x: i32, y: i32) -> Hit {
         if self.mode == Mode::AppDownload {
-            return if x >= 14 && x < W - 14 && y >= BACK_ROW_Y && y < BACK_ROW_Y + SETTINGS_ROW_H {
+            return if (14..W - 14).contains(&x)
+                && (BACK_ROW_Y..BACK_ROW_Y + SETTINGS_ROW_H).contains(&y)
+            {
                 Hit::Back
             } else {
                 Hit::None
@@ -18,7 +20,7 @@ impl Ui<'_> {
             if y >= NAV_Y {
                 return tabs[(x / 60).clamp(0, 3) as usize];
             }
-            if x < 14 || x >= W - 14 {
+            if !(14..W - 14).contains(&x) {
                 return Hit::None;
             }
             let row = |top: i32| y >= top && y < top + SETTINGS_ROW_H;
@@ -52,7 +54,7 @@ impl Ui<'_> {
             return Hit::None;
         }
         if self.mode == Mode::ConfirmReset {
-            if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+            if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
                 if (14..112).contains(&x) {
                     return Hit::No;
                 }
@@ -70,20 +72,33 @@ impl Ui<'_> {
         }
         if y >= STAGE_Y {
             if y < STAGE_Y + CHIPS_H {
-                return if x < 110 { Hit::Stats } else if x >= 145 { Hit::Header } else { Hit::None };
+                return if x < 110 {
+                    Hit::Stats
+                } else if x >= 145 {
+                    Hit::Header
+                } else {
+                    Hit::None
+                };
             }
             if self.status_hit(x, y) != deck::Action::None {
                 return Hit::Status;
             }
-            if let Some(b) = self.bubble {
-                if (b.x - 4..b.x + b.w + 4).contains(&x) && (b.y - 4..b.y + b.h + 4).contains(&y) {
-                    return Hit::Bubble;
-                }
+            if let Some(b) = self.bubble
+                && (b.x - 4..b.x + b.w + 4).contains(&x)
+                && (b.y - 4..b.y + b.h + 4).contains(&y)
+            {
+                return Hit::Bubble;
             }
-            if self.fallen_find().is_some_and(|(_, fx, fy)| (x - fx).abs() <= 14 && (y - fy).abs() <= 16) {
+            if self
+                .fallen_find()
+                .is_some_and(|(_, fx, fy)| (x - fx).abs() <= 14 && (y - fy).abs() <= 16)
+            {
                 return Hit::Fallen;
             }
-            if self.shows_box() && (x - BOX_X).abs() <= 21 && (ROOM_FLOOR_Y - 20..ROOM_FLOOR_Y + 22).contains(&y) {
+            if self.shows_box()
+                && (x - BOX_X).abs() <= 21
+                && (ROOM_FLOOR_Y - 20..ROOM_FLOOR_Y + 22).contains(&y)
+            {
                 return Hit::Box;
             }
             let row = y - STAGE_Y;
@@ -91,7 +106,9 @@ impl Ui<'_> {
                 return Hit::Light;
             }
             let wx = self.window_x();
-            if x >= wx - 3 && x <= wx + WINDOW_W + 3 && row >= WINDOW_Y - 2 && row <= WINDOW_Y + 28
+            if x >= wx - 3
+                && x <= wx + WINDOW_W + 3
+                && (WINDOW_Y - 2..=WINDOW_Y + 28).contains(&row)
             {
                 return Hit::Shade;
             }
@@ -116,8 +133,7 @@ impl Ui<'_> {
             }
             if self.pet.decor_placed(self.room_cat, Decor::Post)
                 && (x - self.decor_x(Decor::Post)).abs() < 16
-                && y >= STAGE_Y + ROOM_FLOOR_Y - 43
-                && y < STAGE_Y + ROOM_FLOOR_Y - 8
+                && (STAGE_Y + ROOM_FLOOR_Y - 43..STAGE_Y + ROOM_FLOOR_Y - 8).contains(&y)
             {
                 return Hit::Post;
             }
@@ -153,8 +169,7 @@ impl Ui<'_> {
             }
             if self.pet.decor_placed(self.room_cat, Decor::Perch)
                 && (x - self.perch_x()).abs() < 33
-                && y >= STAGE_Y + 35
-                && y <= STAGE_Y + ROOM_FLOOR_Y - PERCH_HEIGHT + 7
+                && (STAGE_Y + 35..=STAGE_Y + ROOM_FLOOR_Y - PERCH_HEIGHT + 7).contains(&y)
             {
                 return Hit::Perch;
             }
@@ -488,7 +503,11 @@ impl Ui<'_> {
 
     /// Time left on the grudge, for the phone's countdown.
     pub fn sulk_seconds(&self, now: u32) -> u32 {
-        if self.grudge_until == 0 { 0 } else { (self.grudge_until.wrapping_sub(now) as i32).max(0) as u32 / 1000 }
+        if self.grudge_until == 0 {
+            0
+        } else {
+            (self.grudge_until.wrapping_sub(now) as i32).max(0) as u32 / 1000
+        }
     }
 
     pub(super) fn ease_grudge(&mut self, ms: u32, now: u32) {
@@ -685,10 +704,10 @@ impl Ui<'_> {
             return;
         }
         if self.mode == Mode::Backlight {
-            if x < 14 || x >= W - 14 {
+            if !(14..W - 14).contains(&x) {
                 return;
             }
-            if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+            if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
                 self.saved_backlight = self.backlight;
                 self.pet.night = [self.backlight.start, self.backlight.end];
                 self.settings_changed = true;
@@ -735,7 +754,7 @@ impl Ui<'_> {
         }
 
         if self.mode == Mode::Care || self.mode == Mode::Paint {
-            if x >= 14 && x < W - 14 && y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+            if (14..W - 14).contains(&x) && (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
                 if self.mode == Mode::Care {
                     self.mode = Mode::Options;
                     self.draw_options(None);
@@ -767,11 +786,11 @@ impl Ui<'_> {
             return;
         }
         if self.mode == Mode::Rehome || self.mode == Mode::ConfirmRehome {
-            if x < 14 || x >= W - 14 {
+            if !(14..W - 14).contains(&x) {
                 return;
             }
             if self.mode == Mode::ConfirmRehome {
-                if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+                if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
                     if x < 112 {
                         self.mode = Mode::Rehome;
                         self.draw_rehome();
@@ -779,10 +798,10 @@ impl Ui<'_> {
                         self.finish_rehome(self.rehome_cat);
                     }
                 }
-            } else if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+            } else if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
                 self.mode = Mode::Shelter;
                 self.draw_shelter(None);
-            } else if y >= ROOM_NAV_Y && y < ROOM_NAV_Y + ROOM_NAV_H {
+            } else if (ROOM_NAV_Y..ROOM_NAV_Y + ROOM_NAV_H).contains(&y) {
                 if x < 86 && self.rehome_page > 0 {
                     self.rehome_page -= 1;
                 }
@@ -811,7 +830,7 @@ impl Ui<'_> {
             if x < BTN_X[0] || x >= BTN_X[2] + BTN_W {
                 return;
             }
-            if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+            if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
                 if x < BTN_X[0] + BTN_W {
                     self.mode = Mode::Shop;
                     self.draw_shop(None);
@@ -858,7 +877,7 @@ impl Ui<'_> {
             return;
         }
         if self.mode == Mode::Profile {
-            if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+            if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
                 if (14..112).contains(&x) {
                     self.mode = Mode::Name;
                     self.draw_name();
@@ -889,8 +908,7 @@ impl Ui<'_> {
             };
             let offset = y - HEADER_H - PROFILE_Y;
             if direction == 0
-                || offset < 0
-                || offset >= 5 * PROFILE_GAP
+                || !(0..5 * PROFILE_GAP).contains(&offset)
                 || offset % PROFILE_GAP >= PROFILE_ROW_H
             {
                 return;
@@ -926,7 +944,7 @@ impl Ui<'_> {
             return;
         }
         // Naming
-        if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+        if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
             if (128..226).contains(&x) {
                 if self.name_draft.as_str().is_empty() {
                     self.draw_name_entry(Some("Type name"));
@@ -942,7 +960,7 @@ impl Ui<'_> {
                     self.draw_name_entry(Some("Name unavailable"));
                     return;
                 }
-            } else if x < 14 || x >= 112 || self.creating_cat {
+            } else if !(14..112).contains(&x) || self.creating_cat {
                 return;
             }
             self.creating_cat = false;
@@ -956,7 +974,7 @@ impl Ui<'_> {
             }
             return;
         }
-        if x < 6 || x >= 6 + 6 * KEY_W || y < KEY_TOP || y >= KEY_TOP + 5 * KEY_H {
+        if !(6..6 + 6 * KEY_W).contains(&x) || !(KEY_TOP..KEY_TOP + 5 * KEY_H).contains(&y) {
             return;
         }
         let key = ((y - KEY_TOP) / KEY_H * 6 + (x - 6) / KEY_W) as usize;
@@ -1079,7 +1097,7 @@ impl Ui<'_> {
                 return;
             }
             if self.mode == Mode::Maze || self.mode == Mode::ToyPuzzle {
-                if y >= BACK_ROW_Y && y < BACK_ROW_Y + OPTION_ROW_H {
+                if (BACK_ROW_Y..BACK_ROW_Y + OPTION_ROW_H).contains(&y) {
                     if now.wrapping_sub(self.board_opened_at) < 350 {
                         return;
                     }
@@ -1096,7 +1114,7 @@ impl Ui<'_> {
             if self.mode == Mode::FishCatch {
                 if y >= BTN_Y {
                     self.leave_round(self.hunt_paid && x < W / 2);
-                } else if y >= PLAY_Y && y < PLAY_Y + PLAY_H {
+                } else if (PLAY_Y..PLAY_Y + PLAY_H).contains(&y) {
                     self.fish_target = constrain(x, 20, W - 20);
                 }
                 return;
@@ -1133,10 +1151,10 @@ impl Ui<'_> {
             {
                 self.move_board_cat(x, y - PLAY_Y, now);
             }
-            if self.mode == Mode::FishCatch && y >= PLAY_Y && y < PLAY_Y + PLAY_H {
+            if self.mode == Mode::FishCatch && (PLAY_Y..PLAY_Y + PLAY_H).contains(&y) {
                 self.fish_target = constrain(x, 20, W - 20);
             }
-            if self.mode == Mode::PlaceDecor && y >= STAGE_Y && y < STAGE_Y + STAGE_H {
+            if self.mode == Mode::PlaceDecor && (STAGE_Y..STAGE_Y + STAGE_H).contains(&y) {
                 self.move_placement(x);
             }
             if !self.swallow
@@ -1191,8 +1209,14 @@ impl Ui<'_> {
         match hit {
             Hit::Rooms | Hit::Items | Hit::Shop | Hit::Options => {
                 self.swallow = true;
-                let tab = [Hit::Rooms, Hit::Items, Hit::Shop, Hit::Options].iter().position(|&tab| tab == hit);
-                self.press_nav(tab.unwrap_or(0) as i32 * 60, NAV_Y, if self.mode == Mode::Options { 3 } else { -1 });
+                let tab = [Hit::Rooms, Hit::Items, Hit::Shop, Hit::Options]
+                    .iter()
+                    .position(|&tab| tab == hit);
+                self.press_nav(
+                    tab.unwrap_or(0) as i32 * 60,
+                    NAV_Y,
+                    if self.mode == Mode::Options { 3 } else { -1 },
+                );
             }
             Hit::Stats => {
                 self.profile_page = 0;
@@ -1359,7 +1383,10 @@ impl Ui<'_> {
             return; // keep the running heart animation
         }
         match r {
-            Reaction::NoCoins => self.toast(text!(40, "A meal costs {} coins", crate::pet::MEAL_PRICE), false),
+            Reaction::NoCoins => self.toast(
+                text!(40, "A meal costs {} coins", crate::pet::MEAL_PRICE),
+                false,
+            ),
             Reaction::SaveFailed => self.toast(text!(40, "Meal could not save"), false),
             _ => {}
         }

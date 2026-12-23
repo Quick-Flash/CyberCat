@@ -12,25 +12,42 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    pub fn verify(bytes: &[u8; MANIFEST_SIZE], key: &[u8; 32], board: u8, slot: u8) -> Option<Self> {
-        if &bytes[..4] != b"CCU1" || bytes[4] != board || bytes[5] != slot || bytes[6..8] != [0, 0] {
+    pub fn verify(
+        bytes: &[u8; MANIFEST_SIZE],
+        key: &[u8; 32],
+        board: u8,
+        slot: u8,
+    ) -> Option<Self> {
+        if &bytes[..4] != b"CCU1" || bytes[4] != board || bytes[5] != slot || bytes[6..8] != [0, 0]
+        {
             return None;
         }
         let signature = Signature::from_slice(&bytes[SIGNED_SIZE..]).ok()?;
-        VerifyingKey::from_bytes(key).ok()?.verify_strict(&bytes[..SIGNED_SIZE], &signature).ok()?;
+        VerifyingKey::from_bytes(key)
+            .ok()?
+            .verify_strict(&bytes[..SIGNED_SIZE], &signature)
+            .ok()?;
         let build = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
         let length = u32::from_le_bytes(bytes[12..16].try_into().ok()?);
         let digest = bytes[16..48].try_into().ok()?;
-        if build == 0 || length < 4096 { return None; }
-        Some(Self { build, length, digest })
+        if build == 0 || length < 4096 {
+            return None;
+        }
+        Some(Self {
+            build,
+            length,
+            digest,
+        })
     }
 }
 
 pub fn release_key() -> Option<[u8; 32]> {
     let hex = option_env!("CYBERCAT_OTA_PUBLIC_KEY")?;
-    if hex.len() != 64 { return None; }
+    if hex.len() != 64 {
+        return None;
+    }
     let mut key = [0; 32];
-    for (index, pair) in hex.as_bytes().chunks_exact(2).enumerate() {
+    for (index, pair) in hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         key[index] = u8::from_str_radix(core::str::from_utf8(pair).ok()?, 16).ok()?;
     }
     Some(key)
@@ -53,7 +70,14 @@ mod tests {
         let signature = key.sign(&bytes[..SIGNED_SIZE]);
         bytes[SIGNED_SIZE..].copy_from_slice(&signature.to_bytes());
         let public = key.verifying_key().to_bytes();
-        assert_eq!(Manifest::verify(&bytes, &public, 3, 0), Some(Manifest { build: 1002, length: 4096, digest: [0x42; 32] }));
+        assert_eq!(
+            Manifest::verify(&bytes, &public, 3, 0),
+            Some(Manifest {
+                build: 1002,
+                length: 4096,
+                digest: [0x42; 32]
+            })
+        );
         assert!(Manifest::verify(&bytes, &public, 2, 0).is_none());
         assert!(Manifest::verify(&bytes, &public, 3, 1).is_none());
         for index in 0..MANIFEST_SIZE {

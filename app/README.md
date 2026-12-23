@@ -10,6 +10,10 @@ The app needs status schema 2, so update the firmware and the app together.
 
 The phone also posts to `/limit`: its UTC offset, and once after midnight whether the finished day kept every limit (`day`, `ok`). A day waits on the phone until CyberCat accepts it, over Wi‑Fi or Bluetooth.
 
+## Shop
+
+Coins to spend, and everything the board's shop sells with its price or who owns it. Buying happens on the board. Prices are in `src/shop.rs`; a test fails when they differ from the firmware.
+
 ## Phone time
 
 - **Early warning:** five minutes before an app reaches its daily or per-sitting limit, once each. Limits of five minutes or less get none.

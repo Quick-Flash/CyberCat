@@ -42,7 +42,15 @@ pub(super) fn left(g: &mut Gfx, font: Font, color: u16, text: &str, x: i32, y: i
 }
 
 /// Left-aligned text in the first of these fonts that fits, or the last one.
-pub(super) fn left_fit(g: &mut Gfx, fonts: &[Font], color: u16, text: &str, x: i32, y: i32, width: i32) {
+pub(super) fn left_fit(
+    g: &mut Gfx,
+    fonts: &[Font],
+    color: u16,
+    text: &str,
+    x: i32,
+    y: i32,
+    width: i32,
+) {
     for &font in fonts {
         g.set_font(font);
         if g.text_width(text) <= width {
@@ -75,7 +83,11 @@ pub(super) fn heading(g: &mut Gfx, text: &str) {
 }
 
 pub(super) fn purse(g: &mut Gfx, pet: &Pet) {
-    let coins = if pet.test_mode() { text!(8, "Free") } else { text!(8, "{}", pet.coins()) };
+    let coins = if pet.test_mode() {
+        text!(8, "Free")
+    } else {
+        text!(8, "{}", pet.coins())
+    };
     right(g, Font::SansBold9, pal::INK, coins.as_str(), 230, 17);
     coin(g, 230 - g.text_width(coins.as_str()) - 11, 17);
 }
@@ -83,8 +95,16 @@ pub(super) fn purse(g: &mut Gfx, pet: &Pet) {
 pub(super) fn dots(g: &mut Gfx, count: i32, on: i32, y: i32) {
     for i in 0..count {
         let selected = i == on;
-        g.fill_circle(W / 2 + (i * 2 - count + 1) * 6, y, if selected { 3 } else { 2 },
-            if selected { HEADER_BG } else { rgb(158, 144, 174) });
+        g.fill_circle(
+            W / 2 + (i * 2 - count + 1) * 6,
+            y,
+            if selected { 3 } else { 2 },
+            if selected {
+                HEADER_BG
+            } else {
+                rgb(158, 144, 174)
+            },
+        );
     }
 }
 
@@ -111,11 +131,24 @@ pub(super) fn pager_hit(x: i32, y: i32, count: i32, on: i32) -> Option<u8> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn button(g: &mut Gfx, x: i32, y: i32, w: i32, h: i32, color: u16, ink: u16, text: &str) {
+pub(super) fn button(
+    g: &mut Gfx,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    color: u16,
+    ink: u16,
+    text: &str,
+) {
     g.fill_round_rect(x, y + 4, w, h, 10, shade(color));
     g.fill_round_rect(x, y, w, h, 10, color);
     g.set_font(Font::SansBold9);
-    let font = if g.text_width(text) > w - 10 { Font::Font2 } else { Font::SansBold9 };
+    let font = if g.text_width(text) > w - 10 {
+        Font::Font2
+    } else {
+        Font::SansBold9
+    };
     center(g, font, ink, text, x + w / 2, y + h / 2);
 }
 
@@ -192,7 +225,10 @@ impl Kitty {
     }
 
     pub fn draw(&self, g: &mut Gfx, pet: &Pet) {
-        let mut pose = CatPose { scale: cat_scale(pet.stage_of(self.cat)) * self.scale, ..CatPose::default() };
+        let mut pose = CatPose {
+            scale: cat_scale(pet.stage_of(self.cat)) * self.scale,
+            ..CatPose::default()
+        };
         dress_cat(&mut pose, pet, self.cat);
         pose.worn = self.worn;
         pose.blush = self.joy;
@@ -202,7 +238,19 @@ impl Kitty {
         if self.shut {
             pose.eyes = art::Eyes::Closed;
         }
-        art::draw_cat_pose(g, self.x, self.y, &pose, self.settle, 0.0, self.walk, 1, self.phase, self.reach, self.up);
+        art::draw_cat_pose(
+            g,
+            self.x,
+            self.y,
+            &pose,
+            self.settle,
+            0.0,
+            self.walk,
+            1,
+            self.phase,
+            self.reach,
+            self.up,
+        );
     }
 }
 
@@ -210,7 +258,13 @@ fn sun(g: &mut Gfx, x: i32, y: i32, color: u16) {
     for i in 0..8 {
         let angle = i as f32 * PI / 4.0;
         let (dx, dy) = (cosf(angle), sinf(angle));
-        g.draw_line(x + lround(dx * 9.0), y + lround(dy * 9.0), x + lround(dx * 12.0), y + lround(dy * 12.0), color);
+        g.draw_line(
+            x + lround(dx * 9.0),
+            y + lround(dy * 9.0),
+            x + lround(dx * 12.0),
+            y + lround(dy * 12.0),
+            color,
+        );
     }
     g.fill_circle(x, y, 7, color);
     g.fill_circle(x, y, 5, GOLD);
@@ -225,15 +279,27 @@ pub(super) fn gamepad(g: &mut Gfx, x: i32, y: i32) {
 }
 
 fn cat_face(g: &mut Gfx, pet: &Pet, cat: u8, x: i32, y: i32) {
-    Kitty { x, y, scale: 0.45, ..Kitty::new(pet, cat) }.draw(g, pet);
+    Kitty {
+        x,
+        y,
+        scale: 0.45,
+        ..Kitty::new(pet, cat)
+    }
+    .draw(g, pet);
 }
 
 /// Stars around the edges of the night panel, clear of its text.
 pub(super) fn night_stars(g: &mut Gfx, ground: u16) {
     const STARS: [(i32, i32, i32, u16); 9] = [
-        (12, 218, 2, rgb(250, 214, 120)), (30, 232, 0, rgb(180, 190, 250)), (228, 216, 1, rgb(180, 190, 250)),
-        (214, 230, 0, rgb(250, 214, 120)), (8, 292, 1, rgb(214, 170, 226)), (120, 212, 0, rgb(214, 170, 226)),
-        (232, 296, 2, rgb(250, 214, 120)), (62, 214, 0, rgb(250, 214, 120)), (180, 213, 0, rgb(180, 190, 250)),
+        (12, 218, 2, rgb(250, 214, 120)),
+        (30, 232, 0, rgb(180, 190, 250)),
+        (228, 216, 1, rgb(180, 190, 250)),
+        (214, 230, 0, rgb(250, 214, 120)),
+        (8, 292, 1, rgb(214, 170, 226)),
+        (120, 212, 0, rgb(214, 170, 226)),
+        (232, 296, 2, rgb(250, 214, 120)),
+        (62, 214, 0, rgb(250, 214, 120)),
+        (180, 213, 0, rgb(180, 190, 250)),
     ];
     for (x, y, r, color) in STARS {
         let color = blend(ground, color, 0.8);
@@ -281,7 +347,14 @@ fn draw_nav(g: &mut Gfx, state: NavState) {
         let on = i == state.on as i32;
         let holding = i == 1 && state.tool != Tool::Hands;
         if on || holding {
-            g.fill_round_rect(i * 60 + 3, NAV_Y + 3, 54, 46, 8, if on { BUTTON } else { rgb(78, 119, 106) });
+            g.fill_round_rect(
+                i * 60 + 3,
+                NAV_Y + 3,
+                54,
+                46,
+                8,
+                if on { BUTTON } else { rgb(78, 119, 106) },
+            );
         }
         if on {
             // The open page's tab goes back to the room.
@@ -290,8 +363,24 @@ fn draw_nav(g: &mut Gfx, state: NavState) {
         }
         match i {
             0 => {
-                g.fill_triangle(center_x - 10, icon_y - 10, center_x - 10, icon_y, center_x - 1, icon_y - 4, ink);
-                g.fill_triangle(center_x + 10, icon_y - 10, center_x + 10, icon_y, center_x + 1, icon_y - 4, ink);
+                g.fill_triangle(
+                    center_x - 10,
+                    icon_y - 10,
+                    center_x - 10,
+                    icon_y,
+                    center_x - 1,
+                    icon_y - 4,
+                    ink,
+                );
+                g.fill_triangle(
+                    center_x + 10,
+                    icon_y - 10,
+                    center_x + 10,
+                    icon_y,
+                    center_x + 1,
+                    icon_y - 4,
+                    ink,
+                );
                 g.fill_ellipse(center_x, icon_y + 1, 10, 7, ink);
                 g.fill_circle(center_x - 4, icon_y, 1, NAV);
                 g.fill_circle(center_x + 4, icon_y, 1, NAV);
@@ -299,7 +388,14 @@ fn draw_nav(g: &mut Gfx, state: NavState) {
             1 => match state.tool {
                 Tool::Hands => {
                     art::draw_ball(g, center_x - 4, icon_y + 1, 7, theme::PLAY);
-                    g.draw_wide_line(center_x + 3, icon_y + 7, center_x + 10, icon_y - 8, 1.2, ink);
+                    g.draw_wide_line(
+                        center_x + 3,
+                        icon_y + 7,
+                        center_x + 10,
+                        icon_y - 8,
+                        1.2,
+                        ink,
+                    );
                     g.fill_ellipse(center_x + 10, icon_y - 7, 3, 4, rgb(108, 183, 212));
                 }
                 tool => draw_tool(g, tool, center_x, icon_y),
@@ -317,17 +413,33 @@ fn draw_nav(g: &mut Gfx, state: NavState) {
             _ => {
                 for i in 0..8 {
                     let angle = i as f32 * PI / 4.0;
-                    g.fill_circle(center_x + lround(cosf(angle) * 8.0), icon_y + lround(sinf(angle) * 8.0), 2, ink);
+                    g.fill_circle(
+                        center_x + lround(cosf(angle) * 8.0),
+                        icon_y + lround(sinf(angle) * 8.0),
+                        2,
+                        ink,
+                    );
                 }
                 g.fill_circle(center_x, icon_y, 7, ink);
                 g.fill_circle(center_x, icon_y, 3, NAV);
             }
         }
-        let label = if holding { TOOL_NAMES[state.tool as usize] } else { ["Cats", "Toys", "Shop", "Setup"][i as usize] };
+        let label = if holding {
+            TOOL_NAMES[state.tool as usize]
+        } else {
+            ["Cats", "Toys", "Shop", "Setup"][i as usize]
+        };
         center(g, Font::Font2, ink, label, center_x, NAV_Y + 38);
         if i == 0 && state.badge != 0 {
             g.fill_circle(center_x + 15, NAV_Y + 12, 8, theme::PLAY);
-            center(g, Font::Font2, pal::WHITE, text!(4, "{}", state.badge).as_str(), center_x + 16, NAV_Y + 12);
+            center(
+                g,
+                Font::Font2,
+                pal::WHITE,
+                text!(4, "{}", state.badge).as_str(),
+                center_x + 16,
+                NAV_Y + 12,
+            );
         }
     }
 }
@@ -402,7 +514,9 @@ impl Ui<'_> {
         let selected = self.pet.selected();
         (0..self.pet.count())
             .filter(|&cat| {
-                cat != selected && (!self.visiting || cat != self.other_cat) && self.pet.attention(cat) != Attention::None
+                cat != selected
+                    && (!self.visiting || cat != self.other_cat)
+                    && self.pet.attention(cat) != Attention::None
             })
             .count() as u8
     }
@@ -488,14 +602,26 @@ impl Ui<'_> {
         let cat = pet.selected();
         let name = pet.name(cat);
         let asleep = pet.sleeping_cat(cat);
-        let line = |text, button, action, color, ink| Some(Status { text, button, action, color, ink });
+        let line = |text, button, action, color, ink| {
+            Some(Status {
+                text,
+                button,
+                action,
+                color,
+                ink,
+            })
+        };
         let chip = |text, color| line(text, "", Action::None, color, CREAM);
         let resting = self.needs_break(cat, now);
         let angry_until = self.interactions[cat as usize].angry_until;
         self.status = if self.resting_view() {
             None
         } else if self.toast_at != 0 && now.wrapping_sub(self.toast_at) < TOAST_MS {
-            let (color, ink) = if self.toast_gold { (GOLD, pal::INK) } else { (HEADER_BG, CREAM) };
+            let (color, ink) = if self.toast_gold {
+                (GOLD, pal::INK)
+            } else {
+                (HEADER_BG, CREAM)
+            };
             line(self.toast, "", Action::None, color, ink)
         } else if self.sulking() && !asleep {
             if self.grudge_until == 0 {
@@ -505,14 +631,35 @@ impl Ui<'_> {
                 chip(text!(40, "Sulking {}:{:02}", left / 60, left % 60), WINE)
             }
         } else if pet.dose_due(cat) {
-            line(text!(40, "Time for medicine"), "Give", Action::Checkup, WINE, CREAM)
+            line(
+                text!(40, "Time for medicine"),
+                "Give",
+                Action::Checkup,
+                WINE,
+                CREAM,
+            )
         } else if pet.in_treatment(cat) {
-            line(text!(40, "{} is resting", name), "Look", Action::Checkup, HEADER_BG, CREAM)
+            line(
+                text!(40, "{} is resting", name),
+                "Look",
+                Action::Checkup,
+                HEADER_BG,
+                CREAM,
+            )
         } else if pet.sick(cat) {
-            line(text!(40, "{} is sick", name), "Check", Action::Checkup, WINE, CREAM)
+            line(
+                text!(40, "{} is sick", name),
+                "Check",
+                Action::Checkup,
+                WINE,
+                CREAM,
+            )
         } else if resting {
             let angry = angry_until != 0 && angry_until.wrapping_sub(now) as i32 > 0;
-            chip(text!(40, "{}", if angry { "Angry" } else { "Needs a break" }), WINE)
+            chip(
+                text!(40, "{}", if angry { "Angry" } else { "Needs a break" }),
+                WINE,
+            )
         } else if asleep {
             None
         } else if let Some(party) = pet.party_due(cat) {
@@ -522,7 +669,13 @@ impl Ui<'_> {
             };
             line(label, "Open", Action::Party, HEADER_BG, CREAM)
         } else if pet.can_learn(cat) {
-            line(text!(40, "{} can learn a trick", name), "Teach", Action::Teach, HEADER_BG, CREAM)
+            line(
+                text!(40, "{} can learn a trick", name),
+                "Teach",
+                Action::Teach,
+                HEADER_BG,
+                CREAM,
+            )
         } else if self.proud_until != 0 {
             chip(text!(40, "Proud of you"), rgb(48, 104, 76))
         } else {
@@ -532,7 +685,9 @@ impl Ui<'_> {
 
     pub(super) fn status_hit(&self, x: i32, y: i32) -> Action {
         match &self.status {
-            Some(status) if (STATUS_Y - 4..STATUS_Y + STATUS_H + 4).contains(&y) && x >= 130 => status.action,
+            Some(status) if (STATUS_Y - 4..STATUS_Y + STATUS_H + 4).contains(&y) && x >= 130 => {
+                status.action
+            }
             _ => Action::None,
         }
     }
@@ -556,25 +711,72 @@ impl Ui<'_> {
             left(g, Font::SansBold9, CREAM, name, 14, 16);
             art::draw_heart(g, 18, 29, 4, theme::PLAY);
             if self.love_delta != 0 && now.wrapping_sub(self.feedback_at) < 2200 {
-                left(g, Font::Font2, if self.love_delta < 0 { rgb(255, 164, 176) } else { CREAM },
-                    text!(8, "{:+}", self.love_delta).as_str(), 27, 29);
+                left(
+                    g,
+                    Font::Font2,
+                    if self.love_delta < 0 {
+                        rgb(255, 164, 176)
+                    } else {
+                        CREAM
+                    },
+                    text!(8, "{:+}", self.love_delta).as_str(),
+                    27,
+                    29,
+                );
             } else {
                 let bar = width - 14;
                 g.fill_round_rect(27, 27, bar, 5, 2, BUTTON);
-                g.fill_round_rect(27, 27, (bar * pet.affection() as i32 / 100).max(4), 5, 2, theme::PLAY);
+                g.fill_round_rect(
+                    27,
+                    27,
+                    (bar * pet.affection() as i32 / 100).max(4),
+                    5,
+                    2,
+                    theme::PLAY,
+                );
             }
             g.fill_round_rect(153, 5, 82, 27, 9, HEADER_BG);
             let (clock, period) = format_clock(local_minute(), self.clock_12_hour);
-            draw_lcd_clock(g, clock.as_str(), period, 194, 18, HEADER_CLOCK_SCALE, HEADER_BG, 1.0);
+            draw_lcd_clock(
+                g,
+                clock.as_str(),
+                period,
+                194,
+                18,
+                HEADER_CLOCK_SCALE,
+                HEADER_BG,
+                1.0,
+            );
         }
         let Some(status) = &self.status else { return };
         if status.button.is_empty() {
-            chip(g, status.text.as_str(), W / 2, STATUS_Y, status.color, status.ink);
+            chip(
+                g,
+                status.text.as_str(),
+                W / 2,
+                STATUS_Y,
+                status.color,
+                status.ink,
+            );
             return;
         }
         g.fill_round_rect(5, STATUS_Y, 230, STATUS_H, 9, status.color);
-        left(g, Font::Font2, status.ink, status.text.as_str(), 14, STATUS_Y + 15);
-        g.fill_round_rect(172, STATUS_Y + 4, 58, 22, 7, if status.color == WINE { CREAM } else { GOLD });
+        left(
+            g,
+            Font::Font2,
+            status.ink,
+            status.text.as_str(),
+            14,
+            STATUS_Y + 15,
+        );
+        g.fill_round_rect(
+            172,
+            STATUS_Y + 4,
+            58,
+            22,
+            7,
+            if status.color == WINE { CREAM } else { GOLD },
+        );
         center(g, Font::Font2, pal::INK, status.button, 201, STATUS_Y + 15);
     }
 
@@ -584,10 +786,12 @@ impl Ui<'_> {
         let whim = self.wishes[cat as usize];
         let gold = Wish::from(self.pet.cat_life(cat).wish);
         self.bubble = None;
-        if self.pet.sleeping() || self.sulking() || self.needs_break(cat, now) || self.pet.sick(cat) {
+        if self.pet.sleeping() || self.sulking() || self.needs_break(cat, now) || self.pet.sick(cat)
+        {
             return;
         }
-        let show_gold = gold != Wish::None && (whim == Wish::None || now / 5000 % 2 == 0);
+        let show_gold =
+            gold != Wish::None && (whim == Wish::None || (now / 5000).is_multiple_of(2));
         let wish = if show_gold { gold } else { whim };
         if wish == Wish::None {
             return;
@@ -596,7 +800,11 @@ impl Ui<'_> {
         let reach = lround(46.0 * cat_scale(self.pet.stage()));
         let tail_right = cat_x > 140;
         self.bubble = Some(Bubble {
-            x: if tail_right { (cat_x - reach - w).max(4) } else { (cat_x + reach).min(W - 4 - w) },
+            x: if tail_right {
+                (cat_x - reach - w).max(4)
+            } else {
+                (cat_x + reach).min(W - 4 - w)
+            },
             y: (head_top - 22).max(STATUS_Y + STATUS_H + 5),
             w,
             h,
@@ -609,19 +817,34 @@ impl Ui<'_> {
     pub(super) fn draw_wish_bubble(&self, g: &mut Gfx) {
         let Some(b) = self.bubble else { return };
         let cat = self.pet.selected();
-        let side = |distance: i32| if b.tail_right { b.x + b.w + distance } else { b.x - distance };
+        let side = |distance: i32| {
+            if b.tail_right {
+                b.x + b.w + distance
+            } else {
+                b.x - distance
+            }
+        };
         for (distance, dy, r) in [(9, b.h + 5, 2), (1, b.h - 1, 4)] {
             if b.gold {
                 g.fill_circle(side(distance), b.y + dy, r + 2, GOLD_DARK);
             }
-            g.fill_circle(side(distance), b.y + dy, r, if b.gold { GOLD } else { CREAM });
+            g.fill_circle(
+                side(distance),
+                b.y + dy,
+                r,
+                if b.gold { GOLD } else { CREAM },
+            );
         }
         if b.gold {
             g.fill_round_rect(b.x - 3, b.y - 3, b.w + 6, b.h + 6, 16, GOLD_DARK);
             g.fill_round_rect(b.x - 2, b.y - 2, b.w + 4, b.h + 4, 15, GOLD);
         }
         g.fill_round_rect(b.x, b.y, b.w, b.h, 13, CREAM);
-        let target = if b.gold { self.pet.cat_life(cat).wish_cat } else { 0 };
+        let target = if b.gold {
+            self.pet.cat_life(cat).wish_cat
+        } else {
+            0
+        };
         self.draw_wish_icon(g, b.wish, target, b.x + b.w / 2, b.y + b.h / 2);
         if b.gold && !self.pet.cat_life(cat).dream {
             coin(g, b.x + b.w - 3, b.y + 2);
@@ -638,7 +861,10 @@ impl Ui<'_> {
             Wish::Play => gamepad(g, x, y - 2),
             Wish::Perch => draw_shop_preview(g, x, y, 0, true),
             Wish::Nap => {
-                for (i, font) in [Font::Font2, Font::SansBold9, Font::SansBold12].into_iter().enumerate() {
+                for (i, font) in [Font::Font2, Font::SansBold9, Font::SansBold12]
+                    .into_iter()
+                    .enumerate()
+                {
                     let i = i as i32;
                     center(g, font, SKY_BLUE, "z", x - 10 + i * 10, y + 7 - i * 6);
                 }
@@ -677,7 +903,11 @@ impl Ui<'_> {
 
     /// The bottom of the screen while the room rests: a big clock and one line.
     pub(super) fn draw_idle_clock(&mut self, now: u32) {
-        let fade = ramp(now.wrapping_sub(self.idle_clock_at) as f32, 0.0, CLOCK_FADE_MS as f32);
+        let fade = ramp(
+            now.wrapping_sub(self.idle_clock_at) as f32,
+            0.0,
+            CLOCK_FADE_MS as f32,
+        );
         let minute = local_minute();
         if fade >= 1.0 && self.shown_minute == Some(minute) {
             return;
@@ -692,7 +922,16 @@ impl Ui<'_> {
                 night_stars(g, ground);
             }
             let (clock, period) = format_clock(minute, ui.clock_12_hour);
-            draw_lcd_clock(g, clock.as_str(), period, W / 2, 252, 1.0 + 0.3 * fade, ground, fade);
+            draw_lcd_clock(
+                g,
+                clock.as_str(),
+                period,
+                W / 2,
+                252,
+                1.0 + 0.3 * fade,
+                ground,
+                fade,
+            );
             let pet = &ui.pet;
             let needy = (0..pet.count()).find(|&cat| pet.attention(cat) != Attention::None);
             let line = if pet.life().in_bed && ui.shelf_shows(life::STAR) {
@@ -708,7 +947,14 @@ impl Ui<'_> {
             } else {
                 return;
             };
-            center(g, Font::Font2, blend(ground, rgb(205, 196, 226), fade), line.as_str(), W / 2, 304);
+            center(
+                g,
+                Font::Font2,
+                blend(ground, rgb(205, 196, 226), fade),
+                line.as_str(),
+                W / 2,
+                304,
+            );
         });
     }
 }
@@ -758,11 +1004,23 @@ fn paint_deck(g: &mut Gfx, state: DeckState) {
             0 => {
                 let (fin, scales) = (rgb(43, 94, 143), rgb(99, 176, 218));
                 let fish_y = y + 15;
-                g.fill_triangle(middle + 4, fish_y, middle + 16, fish_y - 7, middle + 16, fish_y + 7, fin);
+                g.fill_triangle(
+                    middle + 4,
+                    fish_y,
+                    middle + 16,
+                    fish_y - 7,
+                    middle + 16,
+                    fish_y + 7,
+                    fin,
+                );
                 g.fill_ellipse(middle - 4, fish_y, 13, 7, fin);
                 g.fill_ellipse(middle - 4, fish_y, 11, 5, scales);
                 g.fill_circle(middle - 11, fish_y - 1, 1, pal::INK);
-                if state.free_meals != 0 { "Free meal" } else { "Feed" }
+                if state.free_meals != 0 {
+                    "Free meal"
+                } else {
+                    "Feed"
+                }
             }
             1 => {
                 gamepad(g, middle, y + 13);
@@ -773,12 +1031,30 @@ fn paint_deck(g: &mut Gfx, state: DeckState) {
                 "Wake"
             }
             _ => {
-                art::draw_moon(g, middle - 2, y + 15, 10, pal::WHITE, if level > 50 { color } else { TINT[2] });
+                art::draw_moon(
+                    g,
+                    middle - 2,
+                    y + 15,
+                    10,
+                    pal::WHITE,
+                    if level > 50 { color } else { TINT[2] },
+                );
                 g.draw_fast_hline(middle + 8, y + 9, 5, pal::INK);
                 g.draw_fast_vline(middle + 10, y + 7, 5, pal::INK);
                 "Sleep"
             }
         };
-        center(g, if label.len() > 6 { Font::Font2 } else { Font::SansBold9 }, pal::INK, label, middle, y + 37);
+        center(
+            g,
+            if label.len() > 6 {
+                Font::Font2
+            } else {
+                Font::SansBold9
+            },
+            pal::INK,
+            label,
+            middle,
+            y + 37,
+        );
     }
 }

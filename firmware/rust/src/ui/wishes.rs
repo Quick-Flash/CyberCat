@@ -9,9 +9,32 @@ const WISH_GAP_MS: u32 = 15 * 60_000;
 
 /// What a tap on a white bubble says.
 const LABELS: [&str; Wish::COUNT as usize] = [
-    "", "Wants brushing", "Wants to play a game", "Wants the perch", "Wants a nap", "Wants pets", "Wants a visit",
-    "Wants it brighter", "Wants it darker", "Wants the ball", "Wants the feather", "Wants the laser",
-    "Wants a playmate", "Wants a snack", "Wants a toy", "", "", "", "", "", "", "", "", "", "", "",
+    "",
+    "Wants brushing",
+    "Wants to play a game",
+    "Wants the perch",
+    "Wants a nap",
+    "Wants pets",
+    "Wants a visit",
+    "Wants it brighter",
+    "Wants it darker",
+    "Wants the ball",
+    "Wants the feather",
+    "Wants the laser",
+    "Wants a playmate",
+    "Wants a snack",
+    "Wants a toy",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
 ];
 
 /// Only gold wishes; clothes have one label.
@@ -61,7 +84,10 @@ impl Ui<'_> {
             self.wishes[c] = self.pick_whim();
             self.wish_at[c] = now;
         }
-        if self.pet.cat_life(cat).wish == 0 && self.pet.wish_open(cat) && now.wrapping_sub(self.gold_at[c]) >= WISH_GAP_MS {
+        if self.pet.cat_life(cat).wish == 0
+            && self.pet.wish_open(cat)
+            && now.wrapping_sub(self.gold_at[c]) >= WISH_GAP_MS
+        {
             self.pick_wish(cat);
             self.gold_at[c] = now;
         }
@@ -92,17 +118,31 @@ impl Ui<'_> {
     fn pick_wish(&mut self, cat: u8) {
         // A few tries, so most wishes are for something the household has.
         for attempt in 0..6 {
-            let wish = [Wish::Ball, Wish::Feather, Wish::Laser, Wish::Perch, Wish::Visit, Wish::PlayWithCat, Wish::Toy, Wish::Bandana]
-                [random(8) as usize];
+            let wish = [
+                Wish::Ball,
+                Wish::Feather,
+                Wish::Laser,
+                Wish::Perch,
+                Wish::Visit,
+                Wish::PlayWithCat,
+                Wish::Toy,
+                Wish::Bandana,
+            ][random(8) as usize];
             let mut target = 0;
             let (wish, possible, owned) = match wish {
                 Wish::Ball => (wish, true, self.pet.owns(Purchase::Ball)),
                 Wish::Feather => (wish, true, self.pet.owns(Purchase::Feather)),
                 Wish::Laser => (wish, true, self.pet.owns(Purchase::Laser)),
-                Wish::Perch => (wish, true, self.pet.decor_placed(self.room_cat, Decor::Perch)),
+                Wish::Perch => (
+                    wish,
+                    true,
+                    self.pet.decor_placed(self.room_cat, Decor::Perch),
+                ),
                 Wish::Visit => {
                     let hosts = (0..self.pet.count()).filter(|&other| {
-                        other != cat && self.pet.home_room(cat) == cat && self.pet.home_room(other) == other
+                        other != cat
+                            && self.pet.home_room(cat) == cat
+                            && self.pet.home_room(other) == other
                     });
                     let count = hosts.clone().count() as i32;
                     if count != 0 {
@@ -113,12 +153,20 @@ impl Ui<'_> {
                 Wish::PlayWithCat => (wish, self.pet.has_companion(), true),
                 Wish::Toy => {
                     let known = self.pet.cat_life(cat).favourite_known;
-                    (wish, known && self.pet.life().has_find(self.pet.favourite(cat)), true)
+                    (
+                        wish,
+                        known && self.pet.life().has_find(self.pet.favourite(cat)),
+                        true,
+                    )
                 }
                 _ => {
                     let outfit = Outfit::from(1 + random(Outfit::COUNT as i32 - 1) as u8);
                     let owned = self.pet.owns_outfit(outfit);
-                    (Wish::wearing(outfit), !self.pet.wears(cat, outfit) && (owned || outfit != Outfit::Crown), owned)
+                    (
+                        Wish::wearing(outfit),
+                        !self.pet.wears(cat, outfit) && (owned || outfit != Outfit::Crown),
+                        owned,
+                    )
                 }
             };
             if possible && (owned || attempt >= 3 || random(4) == 0) {
@@ -155,10 +203,24 @@ impl Ui<'_> {
         }
         self.wish_done_at = now.max(1);
         self.wish_paid = coins as u8;
-        let label = if gold { "Wish granted" } else { "Just what I wanted" };
-        self.toast(if coins != 0 { text!(40, "{}  +{}", label, coins) } else { text!(40, "{}", label) }, gold);
+        let label = if gold {
+            "Wish granted"
+        } else {
+            "Just what I wanted"
+        };
+        self.toast(
+            if coins != 0 {
+                text!(40, "{}  +{}", label, coins)
+            } else {
+                text!(40, "{}", label)
+            },
+            gold,
+        );
         if gold && self.pet.cat_life(cat).trick != 0 {
-            self.leap = Leap { kind: self.pet.cat_life(cat).trick, at: now };
+            self.leap = Leap {
+                kind: self.pet.cat_life(cat).trick,
+                at: now,
+            };
         }
     }
 
@@ -185,10 +247,16 @@ impl Ui<'_> {
         let outfit = wish.outfit();
         let price = match wish {
             Wish::Ball => (!self.pet.owns(Purchase::Ball)).then(|| Pet::price(Purchase::Ball)),
-            Wish::Feather => (!self.pet.owns(Purchase::Feather)).then(|| Pet::price(Purchase::Feather)),
+            Wish::Feather => {
+                (!self.pet.owns(Purchase::Feather)).then(|| Pet::price(Purchase::Feather))
+            }
             Wish::Laser => (!self.pet.owns(Purchase::Laser)).then(|| Pet::price(Purchase::Laser)),
-            Wish::Perch if !self.pet.owns_decor(self.room_cat, Decor::Perch) => Some(Pet::decor_price(Decor::Perch) as u16),
-            _ if outfit != Outfit::None && !self.pet.owns_outfit(outfit) => Some(Pet::outfit_price(outfit) as u16),
+            Wish::Perch if !self.pet.owns_decor(self.room_cat, Decor::Perch) => {
+                Some(Pet::decor_price(Decor::Perch) as u16)
+            }
+            _ if outfit != Outfit::None && !self.pet.owns_outfit(outfit) => {
+                Some(Pet::outfit_price(outfit) as u16)
+            }
             _ => None,
         };
         let (title, action) = match wish {
@@ -219,9 +287,15 @@ impl Ui<'_> {
             self.open_dress(wish.outfit());
             return;
         }
-        if price.is_some() || (wish == Wish::Perch && !self.pet.decor_placed(self.room_cat, Decor::Perch)) {
+        if price.is_some()
+            || (wish == Wish::Perch && !self.pet.decor_placed(self.room_cat, Decor::Perch))
+        {
             self.mode = Mode::Shop;
-            self.shop_tab = if wish == Wish::Perch { ShopTab::Furniture } else { ShopTab::Toys };
+            self.shop_tab = if wish == Wish::Perch {
+                ShopTab::Furniture
+            } else {
+                ShopTab::Toys
+            };
             self.shop_page = 0;
             self.draw_shop(None);
             return;

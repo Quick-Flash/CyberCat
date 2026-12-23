@@ -119,7 +119,10 @@ public class CompanionActivity extends ZguiActivity {
                             if (!"OK".equals(answer)) throw new java.io.IOException("Recovery rejected firmware");
                             outcome = "firmware-done:CyberCat updated. Reconnecting…";
                         } catch (Exception failure) {
-                            outcome = "firmware-done:Update failed: " + failure.getMessage();
+                            // A VPN that apps may not bypass (Tailscale, for one) blocks the hotspot outright.
+                            outcome = "firmware-done:Update failed: " + (String.valueOf(failure.getMessage()).contains("EPERM")
+                                    ? "a VPN is blocking the cat's update Wi-Fi. Pause your VPN, or exclude CyberCat from it, then try again."
+                                    : failure.getMessage());
                         }
                         manager.unregisterNetworkCallback(self);
                         report(outcome);

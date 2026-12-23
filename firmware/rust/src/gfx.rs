@@ -45,7 +45,7 @@ pub fn fill_pixels(pixels: &mut [u8], color: u16) {
             tail[..2].copy_from_slice(&pair);
         }
     } else {
-        for pixel in pixels.chunks_exact_mut(2) {
+        for pixel in pixels.as_chunks_mut::<2>().0 {
             pixel.copy_from_slice(&pair);
         }
     }
@@ -73,7 +73,10 @@ impl Sink for Strip<'_> {
         let blend = Blend::new(alpha, rgb);
         for row in y..y + h {
             let start = (((row - self.top) * self.width + x) * 2) as usize;
-            for pixel in self.pixels[start..start + w as usize * 2].chunks_exact_mut(2) {
+            for pixel in self.pixels[start..start + w as usize * 2]
+                .as_chunks_mut::<2>()
+                .0
+            {
                 let color = blend.apply(u16::from_be_bytes([pixel[0], pixel[1]]));
                 pixel.copy_from_slice(&color.to_be_bytes());
             }
@@ -84,7 +87,8 @@ impl Sink for Strip<'_> {
         for row in 0..h {
             let from = row as usize * stride * 2;
             let to = (((y + row - self.top) * self.width + x) * 2) as usize;
-            self.pixels[to..to + w as usize * 2].copy_from_slice(&pixels[from..from + w as usize * 2]);
+            self.pixels[to..to + w as usize * 2]
+                .copy_from_slice(&pixels[from..from + w as usize * 2]);
         }
     }
 }
@@ -127,9 +131,14 @@ pub const fn rgb888(c: u16) -> (u8, u8, u8) {
     let r = (c >> 11) as u8;
     let g = (c >> 5 & 63) as u8;
     let b = (c & 31) as u8;
-    ((r << 3) + (r >> 2), (g << 2) + (g >> 4), (b << 3) + (b >> 2))
+    (
+        (r << 3) + (r >> 2),
+        (g << 2) + (g >> 4),
+        (b << 3) + (b >> 2),
+    )
 }
 
+#[allow(dead_code)] // the whole LovyanGFX set; the simulator compares each one with the original
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Datum {
     TopLeft = 0,
@@ -193,8 +202,20 @@ impl Font {
 
     fn default_metrics(self) -> Metrics {
         match self {
-            Font::Font0 => Metrics { width: 6, x_advance: 6, height: 8, baseline: 7, ..Metrics::default() },
-            Font::Font2 => Metrics { width: 0, x_advance: 0, height: 16, baseline: 13, ..Metrics::default() },
+            Font::Font0 => Metrics {
+                width: 6,
+                x_advance: 6,
+                height: 8,
+                baseline: 7,
+                ..Metrics::default()
+            },
+            Font::Font2 => Metrics {
+                width: 0,
+                x_advance: 0,
+                height: 16,
+                baseline: 13,
+                ..Metrics::default()
+            },
             _ => {
                 let font = self.gfx().unwrap();
                 // GFXfont::getDefaultMetric skips the last glyph, as LovyanGFX does.
@@ -204,7 +225,12 @@ impl Font {
                     above = above.max(ab);
                     below = below.max(glyph.height as i32 - ab);
                 }
-                Metrics { baseline: above, y_offset: -above, height: above + below, ..Metrics::default() }
+                Metrics {
+                    baseline: above,
+                    y_offset: -above,
+                    height: above + below,
+                    ..Metrics::default()
+                }
             }
         }
     }
@@ -296,10 +322,9 @@ const LO_ALPHA: f32 = 1.0 / 32.0;
 const HI_ALPHA: f32 = 1.0 - LO_ALPHA;
 const DEG_TO_RAD: f32 = 0.017453292519943295769236907684886;
 
-
 fn wedge_line_distance(xpax: f32, ypay: f32, bax: f32, bay: f32, dr: f32) -> f32 {
     let d = (xpax * bax + ypay * bay) / (bax * bax + bay * bay);
-    let h = if d < 0.0 { 0.0 } else if d > 1.0 { 1.0 } else { d };
+    let h = d.clamp(0.0, 1.0);
     let dx = xpax - bax * h;
     let dy = ypay - bay * h;
     sqrtf(dx * dx + dy * dy) + h * dr
@@ -317,7 +342,11 @@ struct Effect<'a, 'b> {
 
 impl Effect<'_, '_> {
     fn place(&self, x: i32, y: i32, h: i32) -> (i32, i32) {
-        let top = if self.flip { self.y - y - h } else { self.y + y * self.scale };
+        let top = if self.flip {
+            self.y - y - h
+        } else {
+            self.y + y * self.scale
+        };
         (self.x + x * self.scale, top)
     }
 }
@@ -325,7 +354,13 @@ impl Effect<'_, '_> {
 impl Sink for Effect<'_, '_> {
     fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, color: u16) {
         let (left, top) = self.place(x, y, h);
-        self.g.fill_rect(left, top, w * self.scale, h * self.scale, self.tint.unwrap_or(color));
+        self.g.fill_rect(
+            left,
+            top,
+            w * self.scale,
+            h * self.scale,
+            self.tint.unwrap_or(color),
+        );
     }
     fn blend(&mut self, x: i32, y: i32, w: i32, h: i32, alpha: u8, rgb: u32) {
         let (left, top) = self.place(x, y, h);
@@ -339,7 +374,14 @@ impl Sink for Effect<'_, '_> {
 }
 
 impl<'a> Gfx<'a> {
-    fn effect(&mut self, effect: (i32, i32, i32), tint: Option<u16>, flip: bool, size: (i32, i32), draw: impl FnOnce(&mut Gfx)) {
+    fn effect(
+        &mut self,
+        effect: (i32, i32, i32),
+        tint: Option<u16>,
+        flip: bool,
+        size: (i32, i32),
+        draw: impl FnOnce(&mut Gfx),
+    ) {
         let (x, y, scale) = effect;
         let (clip_x, clip_y, clip_w, clip_h) = self.clip_rect();
         let mut pen = Pen::new(size.0, size.1);
@@ -348,26 +390,52 @@ impl<'a> Gfx<'a> {
         let (top, bottom) = if flip {
             (y - clip_y - clip_h, y - clip_y - 1)
         } else {
-            ((clip_y - y) / scale, (clip_y + clip_h - 1 - y).div_euclid(scale))
+            (
+                (clip_y - y) / scale,
+                (clip_y + clip_h - 1 - y).div_euclid(scale),
+            )
         };
         pen.clip_t = top.max(0);
         pen.clip_b = bottom.min(size.1 - 1);
         if pen.clip_l > pen.clip_r || pen.clip_t > pen.clip_b {
             return;
         }
-        let mut sink = Effect { g: self, x, y, scale, tint, flip };
+        let mut sink = Effect {
+            g: self,
+            x,
+            y,
+            scale,
+            tint,
+            flip,
+        };
         draw(&mut Gfx::new(pen, &mut sink));
     }
 
     /// A w by h drawing with its top left at x, y, each pixel `scale` wide.
     #[allow(clippy::too_many_arguments)]
-    pub fn enlarged(&mut self, x: i32, y: i32, w: i32, h: i32, scale: i32, draw: impl FnOnce(&mut Gfx)) {
+    pub fn enlarged(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        scale: i32,
+        draw: impl FnOnce(&mut Gfx),
+    ) {
         self.effect((x, y, scale), None, false, (w, h), draw);
     }
 
     /// A w by h drawing with its top left at x, y, all in one color.
     #[allow(clippy::too_many_arguments)]
-    pub fn silhouette(&mut self, x: i32, y: i32, w: i32, h: i32, color: u16, draw: impl FnOnce(&mut Gfx)) {
+    pub fn silhouette(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        color: u16,
+        draw: impl FnOnce(&mut Gfx),
+    ) {
         self.effect((x, y, 1), Some(color), false, (w, h), draw);
     }
 
@@ -413,20 +481,17 @@ impl<'a> Gfx<'a> {
 
     pub fn clip_rect(&self) -> (i32, i32, i32, i32) {
         let p = &self.pen;
-        (p.clip_l, p.clip_t, p.clip_r - p.clip_l + 1, p.clip_b - p.clip_t + 1)
+        (
+            p.clip_l,
+            p.clip_t,
+            p.clip_r - p.clip_l + 1,
+            p.clip_b - p.clip_t + 1,
+        )
     }
 
     /// Whether rows top..=bottom are all outside the clip: lets a strip skip whole objects.
     pub fn misses(&self, top: i32, bottom: i32) -> bool {
         bottom < self.pen.clip_t || top > self.pen.clip_b
-    }
-
-    pub fn clear_clip_rect(&mut self) {
-        let p = &mut self.pen;
-        p.clip_l = 0;
-        p.clip_r = p.width - 1;
-        p.clip_t = 0;
-        p.clip_b = p.height - 1;
     }
 
     pub fn set_font(&mut self, font: Font) {
@@ -562,7 +627,9 @@ impl<'a> Gfx<'a> {
     #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]
     #[inline(never)]
     pub fn fill_circle(&mut self, x: i32, y: i32, r: i32, color: u16) {
-        if r >= 0 && (y.saturating_add(r) < self.pen.clip_t || y.saturating_sub(r) > self.pen.clip_b) {
+        if r >= 0
+            && (y.saturating_add(r) < self.pen.clip_t || y.saturating_sub(r) > self.pen.clip_b)
+        {
             return;
         }
         self.write_fast_hline(x - r, y, (r << 1) + 1, color);
@@ -571,7 +638,15 @@ impl<'a> Gfx<'a> {
 
     #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]
     #[inline(never)]
-    fn fill_circle_helper(&mut self, x: i32, y: i32, mut r: i32, corners: u8, mut delta: i32, color: u16) {
+    fn fill_circle_helper(
+        &mut self,
+        x: i32,
+        y: i32,
+        mut r: i32,
+        corners: u8,
+        mut delta: i32,
+        color: u16,
+    ) {
         if r <= 0 {
             return;
         }
@@ -643,7 +718,7 @@ impl<'a> Gfx<'a> {
             self.write_fast_hline(x - xt, y + yt, xt - i, color);
             i = xt;
             yt -= 1;
-            s -= yt * rx2 << 2;
+            s -= (yt * rx2) << 2;
             if ry2 * xt > rx2 * yt {
                 break;
             }
@@ -664,7 +739,7 @@ impl<'a> Gfx<'a> {
             self.write_fast_vline(x + xt, y - yt, yt - i, color);
             i = yt;
             xt -= 1;
-            s -= xt * ry2 << 2;
+            s -= (xt * ry2) << 2;
             if rx2 * yt > ry2 * xt {
                 break;
             }
@@ -706,7 +781,7 @@ impl<'a> Gfx<'a> {
             self.write_fill_rect(x - xt, y + i + 1, (xt << 1) + 1, yt - i, color);
             i = yt;
             xt -= 1;
-            s -= xt * ry2 << 2;
+            s -= (xt * ry2) << 2;
             if rx2 * yt > ry2 * xt {
                 break;
             }
@@ -723,18 +798,27 @@ impl<'a> Gfx<'a> {
             self.write_fast_hline(x - xt, y - yt, (xt << 1) + 1, color);
             self.write_fast_hline(x - xt, y + yt, (xt << 1) + 1, color);
             yt -= 1;
-            s -= yt * rx2 << 2;
+            s -= (yt * rx2) << 2;
             if ry2 * xt > rx2 * yt {
                 break;
             }
         }
     }
 
-    pub fn draw_round_rect(&mut self, mut x: i32, mut y: i32, mut w: i32, mut h: i32, mut r: i32, color: u16) {
+    pub fn draw_round_rect(
+        &mut self,
+        mut x: i32,
+        mut y: i32,
+        mut w: i32,
+        mut h: i32,
+        mut r: i32,
+        color: u16,
+    ) {
         if adjust_abs(&mut x, &mut w) || adjust_abs(&mut y, &mut h) {
             return;
         }
-        if r >= 0 && r <= w.min(h) / 2
+        if r >= 0
+            && r <= w.min(h) / 2
             && (y > self.pen.clip_b || y.saturating_add(h - 1) < self.pen.clip_t)
         {
             return;
@@ -780,11 +864,20 @@ impl<'a> Gfx<'a> {
 
     #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]
     #[inline(never)]
-    pub fn fill_round_rect(&mut self, mut x: i32, mut y: i32, mut w: i32, mut h: i32, mut r: i32, color: u16) {
+    pub fn fill_round_rect(
+        &mut self,
+        mut x: i32,
+        mut y: i32,
+        mut w: i32,
+        mut h: i32,
+        mut r: i32,
+        color: u16,
+    ) {
         if adjust_abs(&mut x, &mut w) || adjust_abs(&mut y, &mut h) {
             return;
         }
-        if r >= 0 && r <= w.min(h) / 2
+        if r >= 0
+            && r <= w.min(h) / 2
             && (y > self.pen.clip_b || y.saturating_add(h - 1) < self.pen.clip_t)
         {
             return;
@@ -1044,10 +1137,25 @@ impl<'a> Gfx<'a> {
     /// fillRectAlpha with an RGB565 color, as the UI passes it.
     pub fn fill_rect_alpha(&mut self, x: i32, y: i32, w: i32, h: i32, alpha: u8, color: u16) {
         let (r, g, b) = rgb888(color);
-        self.fill_rect_alpha888(x, y, w, h, alpha, (r as u32) << 16 | (g as u32) << 8 | b as u32);
+        self.fill_rect_alpha888(
+            x,
+            y,
+            w,
+            h,
+            alpha,
+            (r as u32) << 16 | (g as u32) << 8 | b as u32,
+        );
     }
 
-    fn fill_rect_alpha888(&mut self, mut x: i32, mut y: i32, mut w: i32, mut h: i32, alpha: u8, rgb: u32) {
+    fn fill_rect_alpha888(
+        &mut self,
+        mut x: i32,
+        mut y: i32,
+        mut w: i32,
+        mut h: i32,
+        alpha: u8,
+        rgb: u32,
+    ) {
         if self.clipping(&mut x, &mut y, &mut w, &mut h) {
             self.sink.blend(x, y, w, h, alpha, rgb);
         }
@@ -1112,7 +1220,7 @@ impl<'a> Gfx<'a> {
         let swidth = 0.5 / s_cos;
         let ewidth = -0.5 / e_cos;
 
-        let start180 = !(start < 180.0);
+        let start180 = start >= 180.0;
         let end180 = end < 180.0;
         let reversed = start + 180.0 < end || (end < start && start < end + 180.0);
 
@@ -1123,7 +1231,7 @@ impl<'a> Gfx<'a> {
         if !reversed {
             if (end >= 270.0 || end < 90.0) && (start >= 270.0 || start < 90.0) {
                 xleft = 0;
-            } else if end < 270.0 && end >= 90.0 && start < 270.0 && start >= 90.0 {
+            } else if (90.0..270.0).contains(&end) && (90.0..270.0).contains(&start) {
                 xright = 1;
             }
             if end >= 180.0 && start >= 180.0 {
@@ -1149,10 +1257,18 @@ impl<'a> Gfx<'a> {
         let true_circle = oradius_x == oradius_y && iradius_x == iradius_y;
         let iradius_y2 = iradius_y * (iradius_y - 1);
         let iradius_x2 = iradius_x * (iradius_x - 1);
-        let irad_rate = if iradius_x2 != 0 && iradius_y2 != 0 { iradius_x2 as f32 / iradius_y2 as f32 } else { 0.0 };
+        let irad_rate = if iradius_x2 != 0 && iradius_y2 != 0 {
+            iradius_x2 as f32 / iradius_y2 as f32
+        } else {
+            0.0
+        };
         let oradius_y2 = oradius_y * (oradius_y + 1);
         let oradius_x2 = oradius_x * (oradius_x + 1);
-        let orad_rate = if oradius_x2 != 0 && oradius_y2 != 0 { oradius_x2 as f32 / oradius_y2 as f32 } else { 0.0 };
+        let orad_rate = if oradius_x2 != 0 && oradius_y2 != 0 {
+            oradius_x2 as f32 / oradius_y2 as f32
+        } else {
+            0.0
+        };
 
         loop {
             let y2 = y * y;
@@ -1177,7 +1293,11 @@ impl<'a> Gfx<'a> {
                 let flg1 = start180 != (x as f32 <= ysslope);
                 let flg2 = end180 != (x as f32 <= yeslope);
                 let x2 = x * x;
-                if x2 >= compare_i && ((flg1 && flg2) || (reversed && (flg1 || flg2))) && x != xe && x2 < compare_o {
+                if x2 >= compare_i
+                    && ((flg1 && flg2) || (reversed && (flg1 || flg2)))
+                    && x != xe
+                    && x2 < compare_o
+                {
                     len += 1;
                 } else {
                     if len != 0 {
@@ -1218,8 +1338,10 @@ impl<'a> Gfx<'a> {
         let mut x1 = ceilf((ax + ar).max(bx + br)) as i32;
         let mut y0 = floorf((ay - ar).min(by - br)) as i32;
         let mut y1 = ceilf((ay + ar).max(by + br)) as i32;
-        if y0 > self.pen.clip_b || y1 < self.pen.clip_t
-            || x0 > self.pen.clip_r || x1 < self.pen.clip_l
+        if y0 > self.pen.clip_b
+            || y1 < self.pen.clip_t
+            || x0 > self.pen.clip_r
+            || x1 < self.pen.clip_l
         {
             return;
         }
@@ -1266,7 +1388,8 @@ impl<'a> Gfx<'a> {
             while yp != stop && (step > 0) == (yp < stop) {
                 let mut end_x = false;
                 let ypay = yp as f32 - ay;
-                for xp in xs..=x1 {
+                let row_start = xs;
+                for xp in row_start..=x1 {
                     if end_x && alpha <= LO_ALPHA {
                         break;
                     }
@@ -1474,7 +1597,6 @@ fn text_width(font: Font, metrics: &mut Metrics, text: &[u8]) -> i32 {
     right
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1486,19 +1608,32 @@ mod tests {
         for x0 in [-20, 0, 8, 15, 32] {
             for x1 in [-20, 0, 8, 15, 32] {
                 for x2 in [-20, 0, 8, 15, 32] {
-                    for (y0, y1, y2) in [(-6, 1, 18), (1, 8, 15), (2, 2, 13), (1, 13, 13), (12, 0, 5)] {
+                    for (y0, y1, y2) in
+                        [(-6, 1, 18), (1, 8, 15), (2, 2, 13), (1, 13, 13), (12, 0, 5)]
+                    {
                         let draw = |g: &mut Gfx| g.fill_triangle(x0, y0, x1, y1, x2, y2, 0xabcd);
                         let mut full = [0; SIDE * ROW_BYTES];
                         let pen = Pen::new(SIDE as i32, SIDE as i32);
-                        let mut sink = Strip { pixels: &mut full, width: SIDE as i32, top: 0 };
+                        let mut sink = Strip {
+                            pixels: &mut full,
+                            width: SIDE as i32,
+                            top: 0,
+                        };
                         draw(&mut Gfx::new(pen, &mut sink));
-                        for (top, expected) in full.chunks_exact(ROW_BYTES).enumerate() {
+                        for (top, expected) in full.as_chunks::<ROW_BYTES>().0.iter().enumerate() {
                             let mut row = [0; ROW_BYTES];
-                            let mut sink = Strip { pixels: &mut row, width: SIDE as i32, top: top as i32 };
+                            let mut sink = Strip {
+                                pixels: &mut row,
+                                width: SIDE as i32,
+                                top: top as i32,
+                            };
                             let mut g = Gfx::new(pen, &mut sink);
                             g.set_clip_rect(0, top as i32, SIDE as i32, 1);
                             draw(&mut g);
-                            assert_eq!(row, expected, "triangle ({x0},{y0}) ({x1},{y1}) ({x2},{y2}) row {top}");
+                            assert_eq!(
+                                row, *expected,
+                                "triangle ({x0},{y0}) ({x1},{y1}) ({x2},{y2}) row {top}"
+                            );
                         }
                     }
                 }
@@ -1514,8 +1649,13 @@ mod tests {
                 fill_pixels(&mut storage[offset..offset + width * 2], 0x1fea);
                 assert_eq!(&storage[..offset], &[0x5a; 4][..offset]);
                 assert!(storage[offset + width * 2..].iter().all(|&b| b == 0x5a));
-                assert!(storage[offset..offset + width * 2].chunks_exact(2)
-                    .all(|pair| pair == [0x1f, 0xea]));
+                assert!(
+                    storage[offset..offset + width * 2]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .all(|pair| *pair == [0x1f, 0xea])
+                );
             }
         }
     }

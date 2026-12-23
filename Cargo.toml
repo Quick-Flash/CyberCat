@@ -1,0 +1,5 @@
+# Only the build tool. The app, firmware, and simulator keep their own lock files and targets.
+[workspace]
+members = ["xtask"]
+exclude = ["app", "firmware"]
+resolver = "3"

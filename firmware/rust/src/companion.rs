@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::channel::Channel;
 
-use crate::pet::{Outfit, Pet, Stage};
+use crate::pet::{Outfit, Pet, Purchase, Stage};
 use crate::save::WifiCredentials;
 
 pub const STATUS_CAPACITY: usize = 3584;
@@ -133,12 +133,27 @@ impl StatusCache {
 pub static STATUS: Mutex<CriticalSectionRawMutex, RefCell<StatusCache>> =
     Mutex::new(RefCell::new(StatusCache::new()));
 
-pub fn publish_status(pet: &Pet, device_id: &str, ip: &str, timestamp: u32, agitated: bool, sulk: u32) {
+pub fn publish_status(
+    pet: &Pet,
+    device_id: &str,
+    ip: &str,
+    timestamp: u32,
+    agitated: bool,
+    sulk: u32,
+) {
     CAT_COUNT.store(pet.count(), Ordering::Release);
     STATUS.lock(|cell| {
         let mut cache = cell.borrow_mut();
         let old_revision = cache.revision;
-        let Ok(len) = write_status(pet, device_id, ip, timestamp, agitated, sulk, &mut cache.live) else {
+        let Ok(len) = write_status(
+            pet,
+            device_id,
+            ip,
+            timestamp,
+            agitated,
+            sulk,
+            &mut cache.live,
+        ) else {
             return;
         };
         cache.live_len = len;
@@ -288,7 +303,7 @@ fn stage(stage: Stage) -> &'static str {
     }
 }
 
-fn value<'a>(values: &'a [&'static str], index: u8) -> &'static str {
+fn value(values: &[&'static str], index: u8) -> &'static str {
     values.get(index as usize).copied().unwrap_or(values[0])
 }
 
@@ -307,18 +322,34 @@ pub fn write_status(
     write!(out, "{{\"schema\":2,\"deviceId\":")?;
     quoted(&mut out, device_id)?;
     #[cfg(target_os = "none")]
-    write!(out, ",\"board\":{},\"firmwareBuild\":{}", crate::board::UPDATE_ID,
-        option_env!("CYBERCAT_BUILD_CODE").and_then(|s| s.parse::<u32>().ok()).unwrap_or(0))?;
-    out.write_str(",\"ip\":")?;
-    quoted(&mut out, ip)?;
     write!(
         out,
-        ",\"timestamp\":{timestamp},\"selected\":{},\"agitated\":{agitated},\"sulk\":{sulk},\"day\":{},\"streak\":{},\"pending\":{},\"finds\":{},\"cats\":[",
+        ",\"board\":{},\"firmwareBuild\":{}",
+        crate::board::UPDATE_ID,
+        option_env!("CYBERCAT_BUILD_CODE")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(0)
+    )?;
+    out.write_str(",\"ip\":")?;
+    quoted(&mut out, ip)?;
+    // What the shop has sold, a bit per item in shop order; clothes by outfit number.
+    let toys = u8::from(pet.owns(Purchase::Laser))
+        | u8::from(pet.owns(Purchase::Feather)) << 1
+        | u8::from(pet.owns(Purchase::Ball)) << 2;
+    let clothes = (1..=Outfit::PartyHat as u8)
+        .filter(|&item| pet.owns_outfit(Outfit::from(item)))
+        .fold(0u16, |all, item| all | 1 << item);
+    write!(
+        out,
+        ",\"timestamp\":{timestamp},\"selected\":{},\"agitated\":{agitated},\"sulk\":{sulk},\"day\":{},\"streak\":{},\"pending\":{},\"finds\":{},\"coins\":{},\"toys\":{toys},\"clothes\":{clothes},\"shelf\":{},\"spareRoom\":{},\"cats\":[",
         pet.selected(),
         pet.life().day,
         pet.life().streak,
         pet.life().pending,
-        pet.life().finds
+        pet.life().finds,
+        pet.coins(),
+        pet.life().shelf_room != 0,
+        pet.room_ready()
     )?;
     const COATS: &[&str] = &[
         "ginger",
@@ -338,7 +369,18 @@ pub fn write_status(
     const EARS: &[&str] = &["pointed", "tall", "round", "folded"];
     const BELLIES: &[&str] = &["natural", "solid", "bib", "spotted", "round"];
     const OUTFITS: &[&str] = &[
-        "none", "bandana", "bow", "scarf", "bell", "vest", "cap", "crown", "raincoat", "sweater", "flower", "party hat",
+        "none",
+        "bandana",
+        "bow",
+        "scarf",
+        "bell",
+        "vest",
+        "cap",
+        "crown",
+        "raincoat",
+        "sweater",
+        "flower",
+        "party hat",
     ];
     for cat in 0..pet.count() {
         if cat != 0 {
@@ -359,7 +401,10 @@ pub fn write_status(
         out.write_str(",\"belly\":")?;
         quoted(&mut out, value(BELLIES, feature.belly as u8))?;
         out.write_str(",\"outfit\":")?;
-        quoted(&mut out, value(OUTFITS, pet.house.outfits[cat as usize] as u8))?;
+        quoted(
+            &mut out,
+            value(OUTFITS, pet.house.outfits[cat as usize] as u8),
+        )?;
         out.write_str(",\"outfits\":[")?;
         let mut first = true;
         for item in (1..OUTFITS.len() as u8).filter(|&item| pet.wears(cat, Outfit::from(item))) {
@@ -369,7 +414,17 @@ pub fn write_status(
             quoted(&mut out, OUTFITS[item as usize])?;
         }
         let life = pet.cat_life(cat);
-        write!(out, "],\"born\":{},\"met\":{},\"together\":{},\"trick\":{},\"illness\":{}", life.born, life.met, pet.days_together(cat), life.trick, pet.illness(cat))?;
+        write!(
+            out,
+            "],\"decor\":{},\"born\":{},\"met\":{},\"together\":{},\"trick\":{},\"illness\":{}",
+            u16::from(pet.house.decor[cat as usize])
+                | u16::from(pet.house.extra_owned[cat as usize]) << 8,
+            life.born,
+            life.met,
+            pet.days_together(cat),
+            life.trick,
+            pet.illness(cat)
+        )?;
         if life.favourite_known {
             write!(out, ",\"favourite\":{}", pet.favourite(cat))?;
         }
@@ -380,39 +435,6 @@ pub fn write_status(
         write!(
             out,
             ",\"food\":{},\"play\":{},\"energy\":{},\"health\":{},\"love\":{},\"sleeping\":{},\"sick\":{},\"needsVet\":{}}}",
-            stats.food / 10,
-            stats.fun / 10,
-            stats.energy / 10,
-            stats.health / 10,
-            pet.affection_of(cat),
-            pet.sleeping_cat(cat),
-            pet.sick(cat),
-            pet.needs_vet(cat)
-        )?;
-    }
-    out.write_str("]}")?;
-    out.finish()
-}
-
-/// Write MQTT schema 1 payload. Names remain JSON escaped; payload intentionally omits local-only fields.
-pub fn write_mqtt(pet: &Pet, timestamp: u32, bytes: &mut [u8]) -> Result<usize, fmt::Error> {
-    let mut out = Json::new(bytes);
-    write!(
-        out,
-        "{{\"schema\":1,\"timestamp\":{timestamp},\"selected\":{},\"cats\":[",
-        pet.selected()
-    )?;
-    for cat in 0..pet.count() {
-        if cat != 0 {
-            out.write_char(',')?;
-        }
-        let stats = pet.stats_of(cat);
-        write!(out, "{{\"name\":")?;
-        quoted(&mut out, pet.name(cat))?;
-        write!(
-            out,
-            ",\"stage\":\"{}\",\"food\":{},\"play\":{},\"energy\":{},\"health\":{},\"love\":{},\"sleeping\":{},\"sick\":{},\"needsVet\":{}}}",
-            stage(pet.stage_of(cat)),
             stats.food / 10,
             stats.fun / 10,
             stats.energy / 10,
@@ -517,11 +539,6 @@ mod tests {
         );
         assert!(status.contains("\"agitated\":true,\"sulk\":90"));
         assert!(status.contains("\"needsVet\":false"));
-
-        let count = write_mqtt(&pet, 1_800_000_000, &mut bytes).unwrap();
-        let mqtt = core::str::from_utf8(&bytes[..count]).unwrap();
-        assert!(mqtt.starts_with("{\"schema\":1,\"timestamp\":1800000000,\"selected\":0"));
-        assert!(!mqtt.contains("deviceId"));
     }
 
     #[test]
@@ -530,6 +547,13 @@ mod tests {
         pet.begin(None);
         pet.house.count = 8;
         pet.house.life.finds = 0xff_ffff;
+        pet.house.coins = u16::MAX;
+        pet.house.purchases = 0b1_1001;
+        pet.house.wardrobe = 0x7e;
+        pet.house.life.clothes = 0xf00;
+        pet.house.life.shelf_room = 1;
+        pet.house.decor = [u8::MAX; 8];
+        pet.house.extra_owned = [0xf; 8];
         for cat in 0..8 {
             pet.house.names[cat] = *b"WWWWWWWWWW\0";
             pet.house.cat_ids[cat] = u32::MAX;
@@ -539,14 +563,29 @@ mod tests {
             (life.born, life.met, life.trick, life.illness) = (20_000, 20_000, 2, 3);
             life.wish = 2;
             life.favourite_known = true;
-            life.worn = 1 << Outfit::Raincoat as u16 | 1 << Outfit::Bandana as u16 | 1 << Outfit::PartyHat as u16;
+            life.worn = 1 << Outfit::Raincoat as u16
+                | 1 << Outfit::Bandana as u16
+                | 1 << Outfit::PartyHat as u16;
         }
         let mut bytes = [0; STATUS_CAPACITY];
-        let count = write_status(&pet, "0123456789ab", "192.168.100.100", u32::MAX, true, u32::MAX, &mut bytes).unwrap();
+        let count = write_status(
+            &pet,
+            "0123456789ab",
+            "192.168.100.100",
+            u32::MAX,
+            true,
+            u32::MAX,
+            &mut bytes,
+        )
+        .unwrap();
         let status = core::str::from_utf8(&bytes[..count]).unwrap();
         assert!(count + 64 < STATUS_CAPACITY, "{count}"); // boards add their number and build
         assert!(status.contains("\"outfits\":[\"bandana\",\"raincoat\",\"party hat\"]"));
         assert!(status.contains("\"wish\":\"Wants to play a game\""));
+        assert!(status.contains(
+            "\"coins\":65535,\"toys\":7,\"clothes\":4094,\"shelf\":true,\"spareRoom\":false,"
+        ));
+        assert!(status.contains("\"decor\":4095,"));
 
         assert!(!report_day(false, 20_000, true));
         assert!(report_day(true, 20_000, true) && report_day(true, 20_001, false));
@@ -582,8 +621,10 @@ mod tests {
             let expected_row = &expected[start..start + row.len()];
             if row != expected_row {
                 let pixel = row
-                    .chunks_exact(2)
-                    .zip(expected_row.chunks_exact(2))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .zip(expected_row.as_chunks::<2>().0)
                     .position(|(actual, expected)| actual != expected)
                     .unwrap();
                 panic!(

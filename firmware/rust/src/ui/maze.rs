@@ -39,12 +39,20 @@ fn darken(g: &mut Gfx, area: (i32, i32, i32, i32), x: i32, y: i32, r: i32) {
             let mut inner = (left, right);
             let half = |percent: i32| {
                 let (r, dy) = (r * percent / 100, row + 1 - y);
-                if dy.abs() >= r { 0 } else { lround(sqrtf((r * r - dy * dy) as f32)) }
+                if dy.abs() >= r {
+                    0
+                } else {
+                    lround(sqrtf((r * r - dy * dy) as f32))
+                }
             };
             for (percent, alpha) in BANDS {
                 // From the last edge to this ring, on both sides.
                 let half = half(percent);
-                let (from, to) = if half == 0 { (x, x) } else { ((x - half).max(left), (x + half).min(right)) };
+                let (from, to) = if half == 0 {
+                    (x, x)
+                } else {
+                    ((x - half).max(left), (x + half).min(right))
+                };
                 g.fill_rect_alpha(inner.0, row, from - inner.0, 2, alpha, NIGHT);
                 g.fill_rect_alpha(to, row, inner.1 - to, 2, alpha, NIGHT);
                 inner = (from, to);
@@ -111,7 +119,11 @@ impl Maze {
         maze.carve();
         maze.cat = Self::cell();
         let from_cat = maze.distances(maze.cat);
-        let farthest = (0..TILES).map(|i| from_cat[i]).filter(|&d| d != FAR).max().unwrap_or(0);
+        let farthest = (0..TILES)
+            .map(|i| from_cat[i])
+            .filter(|&d| d != FAR)
+            .max()
+            .unwrap_or(0);
         maze.mouse = maze.free_cell(|at| from_cat[at as usize] >= farthest * 2 / 3);
         maze.distance = from_cat[maze.mouse as usize];
         let firefly = maze.free_cell(|at| from_cat[at as usize] >= 4);
@@ -132,7 +144,11 @@ impl Maze {
             self.tile(at) == PATH
                 && at != self.cat
                 && at != self.mouse
-                && Self::DIRECTIONS.iter().filter(|&&step| self.tile(at + step) != WALL).count() == 1
+                && Self::DIRECTIONS
+                    .iter()
+                    .filter(|&&step| self.tile(at + step) != WALL)
+                    .count()
+                    == 1
         };
         let mut best = (0, None);
         for first in (0..TILES as i16).filter(dead_end) {
@@ -169,9 +185,9 @@ impl Maze {
         while length != 0 {
             let at = trail[length - 1];
             let first = random(4);
-            let next = (0..4).map(|i| Self::DIRECTIONS[((first + i) % 4) as usize]).find(|&step| {
-                Self::inside(at, step) && self.tile(at + 2 * step) == WALL
-            });
+            let next = (0..4)
+                .map(|i| Self::DIRECTIONS[((first + i) % 4) as usize])
+                .find(|&step| Self::inside(at, step) && self.tile(at + 2 * step) == WALL);
             if let Some(step) = next {
                 self.tiles[(at + step) as usize] = PATH;
                 self.tiles[(at + 2 * step) as usize] = PATH;
@@ -272,7 +288,8 @@ impl Maze {
             .map(|i| self.mouse + Self::DIRECTIONS[((first + i) % 4) as usize])
             .filter(|&at| self.tile(at) != WALL && at != self.cat);
         let next = if here <= NOTICE {
-            ways.filter(|&at| distance[at as usize] > here).max_by_key(|&at| distance[at as usize])
+            ways.filter(|&at| distance[at as usize] > here)
+                .max_by_key(|&at| distance[at as usize])
         } else if random(2) == 0 {
             ways.min_by_key(|&at| at == self.prints[0]) // turns back only in a dead end
         } else {
@@ -319,7 +336,11 @@ impl Maze {
     }
 
     fn stars(&self) -> u8 {
-        1 + self.goals().iter().filter(|&&goal| self.steps <= goal).count() as u8
+        1 + self
+            .goals()
+            .iter()
+            .filter(|&&goal| self.steps <= goal)
+            .count() as u8
     }
 }
 
@@ -338,8 +359,21 @@ impl Ui<'_> {
         let done = self.board_complete_at != 0;
         self.present_band(PLAY_Y + PLAY_H, 320, |_, g| {
             g.fill_screen(BG);
-            let (color, ink) = if done { (deck::GOLD, pal::INK) } else { (BUTTON, CREAM) };
-            deck::button(g, 14, BACK_ROW_Y, 102, 42, color, ink, if done { "Again" } else { "New maze" });
+            let (color, ink) = if done {
+                (deck::GOLD, pal::INK)
+            } else {
+                (BUTTON, CREAM)
+            };
+            deck::button(
+                g,
+                14,
+                BACK_ROW_Y,
+                102,
+                42,
+                color,
+                ink,
+                if done { "Again" } else { "New maze" },
+            );
             deck::button(g, 124, BACK_ROW_Y, 102, 42, BUTTON, CREAM, "Room");
         });
     }
@@ -359,7 +393,7 @@ impl Ui<'_> {
         }
         self.queued_tile = -1;
         self.board_move_at = now;
-        if self.maze.steps % 4 == 0 {
+        if self.maze.steps.is_multiple_of(4) {
             self.squeak_at = now.max(1);
             self.squeak_tile = self.maze.mouse;
         }
@@ -381,25 +415,50 @@ impl Ui<'_> {
 
     fn draw_maze_frame(&self, g: &mut Gfx, grid: BoardGeometry, now: u32) {
         let maze = &self.maze;
-        let glide = ease(1.0f32.min(now.wrapping_sub(self.board_move_at) as f32 / BOARD_STEP_MS as f32));
-        let center = |at: i16| (grid.left + (at % COLS) as i32 * TILE + TILE / 2, BOARD_Y + (at / COLS) as i32 * TILE + TILE / 2);
+        let glide =
+            ease(1.0f32.min(now.wrapping_sub(self.board_move_at) as f32 / BOARD_STEP_MS as f32));
+        let center = |at: i16| {
+            (
+                grid.left + (at % COLS) as i32 * TILE + TILE / 2,
+                BOARD_Y + (at / COLS) as i32 * TILE + TILE / 2,
+            )
+        };
         let (fx, fy) = center(maze.cat_from);
         let (tx, ty) = center(maze.cat);
         let cat_x = lround(fx as f32 + (tx - fx) as f32 * glide);
         let cat_y = lround(fy as f32 + (ty - fy) as f32 * glide);
         let mut y = 0;
         while y < PLAY_H {
-            g.fill_rect(0, y, W, 10, blend(rgb(44, 54, 104), rgb(30, 66, 78), y as f32 / PLAY_H as f32));
+            g.fill_rect(
+                0,
+                y,
+                W,
+                10,
+                blend(rgb(44, 54, 104), rgb(30, 66, 78), y as f32 / PLAY_H as f32),
+            );
             y += 10;
         }
         g.fill_round_rect(19, 2, W - 38, 29, 8, HEADER_BG);
         let (right, bottom) = (grid.left + grid.width * TILE, BOARD_Y + grid.height * TILE);
-        g.fill_round_rect(grid.left - 3, BOARD_Y - 3, right - grid.left + 6, bottom - BOARD_Y + 7, 7, rgb(20, 40, 44));
+        g.fill_round_rect(
+            grid.left - 3,
+            BOARD_Y - 3,
+            right - grid.left + 6,
+            bottom - BOARD_Y + 7,
+            7,
+            rgb(20, 40, 44),
+        );
         for at in 0..TILES as i16 {
             self.draw_garden_tile(g, at, center(at));
         }
         let lantern = 38 + maze.glow.min(4) as i32 * 16 + lround(sinf(now as f32 * 0.004) * 1.5);
-        darken(g, (grid.left, BOARD_Y, right, bottom), cat_x, cat_y, lantern);
+        darken(
+            g,
+            (grid.left, BOARD_Y, right, bottom),
+            cat_x,
+            cat_y,
+            lantern,
+        );
         for at in 0..TILES as i16 {
             self.draw_unseen(g, at, center(at));
         }
@@ -408,7 +467,13 @@ impl Ui<'_> {
                 // Its glow shows in the dark.
                 let (x, y) = center(at);
                 let y = y + lround(sinf(now as f32 * 0.003) * 2.0);
-                glow(g, x, y, 13 + lround(sinf(now as f32 * 0.005) * 2.0), rgb(214, 226, 96));
+                glow(
+                    g,
+                    x,
+                    y,
+                    13 + lround(sinf(now as f32 * 0.005) * 2.0),
+                    rgb(214, 226, 96),
+                );
                 g.fill_circle(x, y, 2, rgb(255, 250, 176));
             }
         }
@@ -416,7 +481,11 @@ impl Ui<'_> {
             self.draw_maze_mouse(g, now, glide, center);
         }
         let step = 1.0f32.min(now.wrapping_sub(self.board_move_at) as f32 / BOARD_STEP_MS as f32);
-        let hop = if self.board_complete_at != 0 { victory_hop(now.wrapping_sub(self.board_complete_at), 0, 1) / 3 } else { 0 };
+        let hop = if self.board_complete_at != 0 {
+            victory_hop(now.wrapping_sub(self.board_complete_at), 0, 1) / 3
+        } else {
+            0
+        };
         self.draw_board_cat(g, cat_x, cat_y + 8 - hop, 0.19, step, tx < fx);
         if self.board_complete_at != 0 {
             let score = text!(40, "{} steps", maze.steps);
@@ -453,13 +522,19 @@ impl Ui<'_> {
         }
         let hedge = |dx: i32, dy: i32| {
             let (x, y) = (x + dx, y + dy);
-            x < 0 || y < 0 || x >= MAZE_W as i32 || y >= MAZE_H as i32 || maze.tile((y * COLS as i32 + x) as i16) == WALL
+            x < 0
+                || y < 0
+                || x >= MAZE_W as i32
+                || y >= MAZE_H as i32
+                || maze.tile((y * COLS as i32 + x) as i16) == WALL
         };
         let noise = (x * 31 + y * 17 + x * x * (3 + y * 5)) % 47;
         // Paving stones.
         g.fill_rect(left, top, TILE, TILE, rgb(150, 132, 112));
         let split = 5 + noise % 7;
-        let tone = |n: i32| [rgb(196, 176, 144), rgb(206, 188, 156), rgb(186, 164, 134)][((noise + n) % 3) as usize];
+        let tone = |n: i32| {
+            [rgb(196, 176, 144), rgb(206, 188, 156), rgb(186, 164, 134)][((noise + n) % 3) as usize]
+        };
         g.fill_round_rect(left, top, split, 8, 2, tone(0));
         g.fill_round_rect(left + split + 1, top, TILE - split - 1, 8, 2, tone(1));
         g.fill_round_rect(left, top + 9, TILE - split, 8, 2, tone(2));
@@ -493,12 +568,31 @@ impl Ui<'_> {
         let (dark, green, bright) = (rgb(28, 78, 62), rgb(52, 122, 82), rgb(104, 176, 104));
         let (west, east, north, south) = (hedge(-1, 0), hedge(1, 0), hedge(0, -1), hedge(0, 1));
         let shape = |g: &mut Gfx, grow: i32, color: u16| {
-            g.fill_round_rect(left + 2 - grow, top + 1 - grow, TILE - 4 + 2 * grow, TILE - 3 + 2 * grow, 5, color);
+            g.fill_round_rect(
+                left + 2 - grow,
+                top + 1 - grow,
+                TILE - 4 + 2 * grow,
+                TILE - 3 + 2 * grow,
+                5,
+                color,
+            );
             for (open, x, y, w, h) in [
                 (west, left, top + 1 - grow, 7, TILE - 3 + 2 * grow),
-                (east, left + TILE - 7, top + 1 - grow, 7, TILE - 3 + 2 * grow),
+                (
+                    east,
+                    left + TILE - 7,
+                    top + 1 - grow,
+                    7,
+                    TILE - 3 + 2 * grow,
+                ),
                 (north, left + 2 - grow, top, TILE - 4 + 2 * grow, 7),
-                (south, left + 2 - grow, top + TILE - 7, TILE - 4 + 2 * grow, 7),
+                (
+                    south,
+                    left + 2 - grow,
+                    top + TILE - 7,
+                    TILE - 4 + 2 * grow,
+                    7,
+                ),
             ] {
                 if open {
                     g.fill_rect(x, y, w, h, color);
@@ -508,19 +602,42 @@ impl Ui<'_> {
         shape(g, 1, dark);
         shape(g, 0, green);
         if !south {
-            g.fill_rect(left + if west { 0 } else { 3 }, top + TILE - 5, TILE - if west { 0 } else { 3 } - if east { 0 } else { 3 }, 3, dark);
+            g.fill_rect(
+                left + if west { 0 } else { 3 },
+                top + TILE - 5,
+                TILE - if west { 0 } else { 3 } - if east { 0 } else { 3 },
+                3,
+                dark,
+            );
         }
         if !north {
-            g.fill_rect(left + if west { 0 } else { 4 }, top + 1, TILE - if west { 0 } else { 4 } - if east { 0 } else { 4 }, 2, bright);
+            g.fill_rect(
+                left + if west { 0 } else { 4 },
+                top + 1,
+                TILE - if west { 0 } else { 4 } - if east { 0 } else { 4 },
+                2,
+                bright,
+            );
         }
         for leaf in 0..5 {
-            let (lx, ly) = (left + 3 + (noise * 5 + leaf * 7) % 11, top + 4 + (noise * 3 + leaf * 5) % 8);
-            let color = if leaf % 2 == 0 { blend(green, bright, 0.55) } else { blend(green, dark, 0.5) };
+            let (lx, ly) = (
+                left + 3 + (noise * 5 + leaf * 7) % 11,
+                top + 4 + (noise * 3 + leaf * 5) % 8,
+            );
+            let color = if leaf % 2 == 0 {
+                blend(green, bright, 0.55)
+            } else {
+                blend(green, dark, 0.5)
+            };
             g.fill_rect(lx, ly, 3, 1, color);
             g.fill_rect(lx + 1, ly - 1, 1, 3, color);
         }
         if noise % 6 == 0 {
-            let petal = if noise % 4 == 0 { rgb(250, 176, 200) } else { rgb(250, 240, 224) };
+            let petal = if noise % 4 == 0 {
+                rgb(250, 176, 200)
+            } else {
+                rgb(250, 240, 224)
+            };
             let (fx, fy) = (cx - 2 + noise % 5, cy - 1);
             for (dx, dy) in [(-2, 0), (2, 0), (0, -2), (0, 2)] {
                 g.fill_rect(fx + dx, fy + dy, 2, 2, petal);
@@ -535,7 +652,11 @@ impl Ui<'_> {
         let (x, y) = ((at % COLS) as i32, (at / COLS) as i32);
         let (left, top) = (cx - TILE / 2, cy - TILE / 2);
         let hidden = |x: i32, y: i32| {
-            x > 0 && y > 0 && x < MAZE_W as i32 - 1 && y < MAZE_H as i32 - 1 && !maze.seen[(y * COLS as i32 + x) as usize]
+            x > 0
+                && y > 0
+                && x < MAZE_W as i32 - 1
+                && y < MAZE_H as i32 - 1
+                && !maze.seen[(y * COLS as i32 + x) as usize]
         };
         if g.misses(top - 6, top + TILE + 6) {
             return;
@@ -564,9 +685,19 @@ impl Ui<'_> {
         }
     }
 
-    fn draw_maze_mouse(&self, g: &mut Gfx, now: u32, glide: f32, center: impl Fn(i16) -> (i32, i32)) {
+    fn draw_maze_mouse(
+        &self,
+        g: &mut Gfx,
+        now: u32,
+        glide: f32,
+        center: impl Fn(i16) -> (i32, i32),
+    ) {
         let maze = &self.maze;
-        let at = if glide < 0.5 { maze.mouse_from } else { maze.mouse };
+        let at = if glide < 0.5 {
+            maze.mouse_from
+        } else {
+            maze.mouse
+        };
         let light = maze.light((at % COLS) as i32, (at / COLS) as i32, maze.cat);
         let squeak = now.wrapping_sub(self.squeak_at);
         if light != 0 {
@@ -575,7 +706,11 @@ impl Ui<'_> {
             let x = lround(fx as f32 + (tx - fx) as f32 * glide);
             let y = lround(fy as f32 + (ty - fy) as f32 * glide);
             let running = glide < 1.0 && maze.mouse != maze.mouse_from;
-            let stride = if running { if (now / 55) % 2 != 0 { 1 } else { -1 } } else { 0 };
+            let stride = if running {
+                if !(now / 55).is_multiple_of(2) { 1 } else { -1 }
+            } else {
+                0
+            };
             let (mut dx, dy) = ((tx - fx).signum(), (ty - fy).signum());
             if dx == 0 && dy == 0 {
                 dx = if tx < center(maze.cat).0 { -1 } else { 1 };
@@ -600,12 +735,19 @@ mod tests {
     fn play(maze: &mut Maze) -> u16 {
         let mut target = maze.mouse;
         while !maze.caught() && maze.steps < 1000 {
-            let lit = maze.light((maze.mouse % COLS) as i32, (maze.mouse / COLS) as i32, maze.cat) != 0;
-            if lit || maze.steps % 4 == 0 || target == maze.cat {
+            let lit = maze.light(
+                (maze.mouse % COLS) as i32,
+                (maze.mouse / COLS) as i32,
+                maze.cat,
+            ) != 0;
+            if lit || maze.steps.is_multiple_of(4) || target == maze.cat {
                 target = maze.mouse;
             }
             let distance = maze.distances(target);
-            let step = Maze::DIRECTIONS.into_iter().min_by_key(|step| distance[(maze.cat + step) as usize]).unwrap();
+            let step = Maze::DIRECTIONS
+                .into_iter()
+                .min_by_key(|step| distance[(maze.cat + step) as usize])
+                .unwrap();
             assert!(maze.step(step));
         }
         maze.steps
@@ -616,9 +758,16 @@ mod tests {
         crate::sys::seed(3);
         let mut maze = Maze::new();
         let [here, there] = maze.doors;
-        let step = Maze::DIRECTIONS.into_iter().find(|step| maze.tile(here + step) != WALL).unwrap();
+        let step = Maze::DIRECTIONS
+            .into_iter()
+            .find(|step| maze.tile(here + step) != WALL)
+            .unwrap();
         maze.cat = here + step;
-        maze.mouse = if maze.mouse == maze.cat { there + step } else { maze.mouse };
+        maze.mouse = if maze.mouse == maze.cat {
+            there + step
+        } else {
+            maze.mouse
+        };
         assert!(maze.step(-step));
         assert_eq!((maze.cat, maze.jumped), (there, true));
     }
@@ -628,7 +777,12 @@ mod tests {
         for seed in 1..=300 {
             crate::sys::seed(seed);
             let mut maze = Maze::new();
-            assert!(maze.distances(maze.cat).iter().zip(maze.tiles).all(|(&d, tile)| (d == FAR) == (tile == WALL)));
+            assert!(
+                maze.distances(maze.cat)
+                    .iter()
+                    .zip(maze.tiles)
+                    .all(|(&d, tile)| (d == FAR) == (tile == WALL))
+            );
             assert_eq!(maze.tiles.iter().filter(|&&tile| tile == DOOR).count(), 2);
             assert!(maze.distance >= 6, "seed {seed}");
             assert!(play(&mut maze) < 300, "seed {seed}");

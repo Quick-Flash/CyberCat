@@ -1,6 +1,9 @@
 //! Host runs of the firmware's HAL-free modules, for comparing with the Arduino reference.
 //! Usage: cybercat-host gfx <script> <out.ppm>
 
+// Most firmware modules are only partly used here. The firmware build reports their dead code.
+#![allow(dead_code)]
+
 #[path = "../../../src/art.rs"]
 mod art;
 #[path = "../../../src/backlight.rs"]
@@ -12,10 +15,12 @@ mod clock;
 #[path = "../../../src/companion.rs"]
 mod companion;
 #[path = "../../../src/fonts.rs"]
+#[rustfmt::skip] // generated
 mod fonts;
 #[path = "../../../src/gfx.rs"]
 mod gfx;
 #[path = "../../../src/icons.rs"]
+#[rustfmt::skip] // generated
 mod icons;
 #[path = "../../../src/life.rs"]
 mod life;
@@ -38,7 +43,7 @@ use std::io::Write;
 fn write_ppm(path: &str, pixels: &[u8], width: usize, height: usize) {
     let mut out = Vec::with_capacity(width * height * 3 + 20);
     write!(out, "P6\n{width} {height}\n255\n").unwrap();
-    for pixel in pixels.chunks_exact(2) {
+    for pixel in pixels.as_chunks::<2>().0 {
         let (r, g, b) = gfx::rgb888(u16::from_be_bytes([pixel[0], pixel[1]]));
         out.extend_from_slice(&[r, g, b]);
     }
@@ -94,7 +99,7 @@ fn gfx_script(script: &str, out: &str) {
         let c = |i: usize| words[i].parse::<u16>().unwrap();
         match words[0] {
             "clip" => g.set_clip_rect(n(1), n(2), n(3), n(4)),
-            "noclip" => g.clear_clip_rect(),
+            "noclip" => g.set_clip_rect(0, 0, 240, 320),
             "screen" => g.fill_screen(c(1)),
             "rect" => g.fill_rect(n(1), n(2), n(3), n(4), c(5)),
             "frame" => g.draw_rect(n(1), n(2), n(3), n(4), c(5)),
@@ -182,7 +187,6 @@ fn gfx_script(script: &str, out: &str) {
             "heart" => art::draw_heart(&mut g, n(1), n(2), n(3), c(4)),
             "fish" => art::draw_fish(&mut g, n(1), n(2), n(3), c(4)),
             "ball" => art::draw_ball(&mut g, n(1), n(2), n(3), c(4)),
-            "bolt" => art::draw_bolt(&mut g, n(1), n(2), n(3), c(4)),
             "moon" => art::draw_moon(&mut g, n(1), n(2), n(3), c(4), c(5)),
             "bowl" => art::draw_bowl(&mut g, n(1), n(2), n(3)),
             "aaline" => art::wide_line(&mut g, n(1), n(2), n(3), n(4), f(5), c(6)),

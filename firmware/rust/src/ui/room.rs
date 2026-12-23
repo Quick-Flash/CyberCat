@@ -20,8 +20,19 @@ pub(super) struct CatDraw {
 
 impl CatDraw {
     fn draw(&self, g: &mut Gfx) {
-        art::draw_cat_pose(g, self.x, self.y, &self.pose, self.settle, self.roll, self.walk, self.direction, self.phase,
-            self.reach, self.reaches_up);
+        art::draw_cat_pose(
+            g,
+            self.x,
+            self.y,
+            &self.pose,
+            self.settle,
+            self.roll,
+            self.walk,
+            self.direction,
+            self.phase,
+            self.reach,
+            self.reaches_up,
+        );
     }
 }
 
@@ -65,17 +76,34 @@ impl Ui<'_> {
     }
 
     pub(super) fn window_x(&self) -> i32 {
-        if self.shows_decor(Decor::Perch) { self.perch_x() - WINDOW_W / 2 } else { 43 }
+        if self.shows_decor(Decor::Perch) {
+            self.perch_x() - WINDOW_W / 2
+        } else {
+            43
+        }
     }
 
     pub(super) fn wall_light_x(&self) -> i32 {
-        if self.window_x() + WINDOW_W / 2 < W / 2 { W - 32 } else { 32 }
+        if self.window_x() + WINDOW_W / 2 < W / 2 {
+            W - 32
+        } else {
+            32
+        }
     }
 
     pub(super) fn room_darkness(&self, outdoors: f32, shade_position: f32) -> f32 {
-        let open = outdoors * if self.shows_decor(Decor::Lamp) { 0.78 } else { 1.0 };
+        let open = outdoors
+            * if self.shows_decor(Decor::Lamp) {
+                0.78
+            } else {
+                1.0
+            };
         let dark = open + (1.0 - open) * ease(shade_position);
-        if self.room_light[self.room_cat as usize] { dark * 0.22 } else { dark }
+        if self.room_light[self.room_cat as usize] {
+            dark * 0.22
+        } else {
+            dark
+        }
     }
 
     pub(super) fn draw_room(&self, g: &mut Gfx, outdoor_darkness: f32) {
@@ -85,16 +113,39 @@ impl Ui<'_> {
         let darkness = self.room_darkness(outdoor_darkness, self.shade_position);
         let paint = ROOM_PAINTS[self.pet.room_color(self.room_cat) as usize];
         let wall = blend(paint, WALL_NIGHT, darkness);
-        let floor = blend(if self.room_cat != 0 { rgb(225, 194, 181) } else { FLOOR_DAY }, FLOOR_NIGHT, darkness);
+        let floor = blend(
+            if self.room_cat != 0 {
+                rgb(225, 194, 181)
+            } else {
+                FLOOR_DAY
+            },
+            FLOOR_NIGHT,
+            darkness,
+        );
         g.fill_screen(wall);
         if lit {
             let mut radius = 48;
             while radius >= 12 {
-                g.fill_circle(light_x, WALL_LIGHT_Y - 4, radius, blend(wall, rgb(255, 224, 155), (60 - radius) as f32 / 75.0));
+                g.fill_circle(
+                    light_x,
+                    WALL_LIGHT_Y - 4,
+                    radius,
+                    blend(wall, rgb(255, 224, 155), (60 - radius) as f32 / 75.0),
+                );
                 radius -= 12;
             }
         }
-        g.fill_rect(0, 99 + lift, W, 30, blend(blend(paint, rgb(113, 146, 177), 0.38), rgb(53, 49, 84), darkness));
+        g.fill_rect(
+            0,
+            99 + lift,
+            W,
+            30,
+            blend(
+                blend(paint, rgb(113, 146, 177), 0.38),
+                rgb(53, 49, 84),
+                darkness,
+            ),
+        );
         let trim = blend(rgb(250, 239, 221), rgb(98, 85, 111), darkness);
         g.fill_rect(0, 99 + lift, W, 3, trim);
         g.fill_rect(0, 126 + lift, W, 3, trim);
@@ -135,8 +186,18 @@ impl Ui<'_> {
             }
             if outdoor_darkness < 0.75 {
                 let sun_y = wy + 11 + (outdoor_darkness * 24.0) as i32;
-                g.fill_circle(wx + 43, sun_y, 8, blend(rgb(251, 209, 128), horizon, outdoor_darkness));
-                g.fill_circle(wx + 43, sun_y, 5, blend(rgb(255, 235, 167), horizon, outdoor_darkness));
+                g.fill_circle(
+                    wx + 43,
+                    sun_y,
+                    8,
+                    blend(rgb(251, 209, 128), horizon, outdoor_darkness),
+                );
+                g.fill_circle(
+                    wx + 43,
+                    sun_y,
+                    5,
+                    blend(rgb(255, 235, 167), horizon, outdoor_darkness),
+                );
             }
             if outdoor_darkness > 0.15 {
                 art::draw_moon(g, wx + 12, wy + 12, 6, stars, blend(sky, horizon, 0.36));
@@ -148,17 +209,44 @@ impl Ui<'_> {
             let ridge = blend(rgb(108, 143, 158), rgb(51, 58, 95), outdoor_darkness);
             g.fill_triangle(wx - 11, wy + 35, wx + 19, wy + 22, wx + 37, wy + 35, ridge);
             g.fill_triangle(wx + 23, wy + 35, wx + 43, wy + 26, wx + 65, wy + 35, ridge);
-            g.fill_rect(wx, wy + 33, ww, wh - 33, blend(rgb(107, 172, 177), rgb(44, 61, 85), outdoor_darkness));
+            g.fill_rect(
+                wx,
+                wy + 33,
+                ww,
+                wh - 33,
+                blend(rgb(107, 172, 177), rgb(44, 61, 85), outdoor_darkness),
+            );
             for i in 0..5 {
-                g.draw_fast_hline(wx + 15 + (i * 11) % 27, wy + 34 + i * 2, 4 + i, blend(horizon, ridge, 0.55));
+                g.draw_fast_hline(
+                    wx + 15 + (i * 11) % 27,
+                    wy + 34 + i * 2,
+                    4 + i,
+                    blend(horizon, ridge, 0.55),
+                );
             }
             let pines = blend(rgb(54, 114, 100), rgb(28, 50, 66), outdoor_darkness);
             g.fill_ellipse(wx + 28, wy + 51, 40, 9, pines);
             for x in [2, 8, 49, 56] {
                 let base = wy + 44 + x % 3;
                 let height = 10 + x % 5;
-                g.fill_triangle(wx + x - 4, base, wx + x + 4, base, wx + x, base - height, pines);
-                g.fill_triangle(wx + x - 3, base - 4, wx + x + 3, base - 4, wx + x, base - height - 2, pines);
+                g.fill_triangle(
+                    wx + x - 4,
+                    base,
+                    wx + x + 4,
+                    base,
+                    wx + x,
+                    base - height,
+                    pines,
+                );
+                g.fill_triangle(
+                    wx + x - 3,
+                    base - 4,
+                    wx + x + 3,
+                    base - 4,
+                    wx + x,
+                    base - height - 2,
+                    pines,
+                );
             }
             self.draw_window_life(g, wx, wy);
             g.set_clip_rect(clip_x, clip_y, clip_w, clip_h);
@@ -186,21 +274,50 @@ impl Ui<'_> {
             g.fill_round_rect(x - 15, 53, 31, 36, 3, shade(picture));
             g.fill_rect(x - 12, 56, 25, 30, picture);
             g.fill_circle(x + 4, 64, 3, blend(pal::YELLOW, picture, darkness));
-            g.fill_triangle(x - 10, 83, x - 2, 68, x + 7, 83, blend(rgb(112, 160, 130), rgb(50, 68, 89), darkness));
-            g.fill_triangle(x - 1, 83, x + 6, 73, x + 11, 83, blend(rgb(153, 182, 138), rgb(63, 81, 103), darkness));
+            g.fill_triangle(
+                x - 10,
+                83,
+                x - 2,
+                68,
+                x + 7,
+                83,
+                blend(rgb(112, 160, 130), rgb(50, 68, 89), darkness),
+            );
+            g.fill_triangle(
+                x - 1,
+                83,
+                x + 6,
+                73,
+                x + 11,
+                83,
+                blend(rgb(153, 182, 138), rgb(63, 81, 103), darkness),
+            );
         }
 
         if self.pet.shelf_in(self.room_cat) && !g.misses(finds::SHELF_Y - 54, finds::SHELF_Y + 16) {
             let x = self.shelf_x();
             if darkness > 0.5 {
-                for place in (0..3).filter(|&place| self.pet.shelf_find(place) == Some(crate::life::STAR)) {
+                for place in
+                    (0..3).filter(|&place| self.pet.shelf_find(place) == Some(crate::life::STAR))
+                {
                     let pulse = lround(sinf(self.room_frame as f32 * 0.002) * 1.5);
                     for (radius, glow) in [(38, 0.12), (30, 0.22), (21, 0.36)] {
-                        g.fill_circle(finds::place_x(x, place), finds::SHELF_Y - 12, radius + pulse, blend(wall, rgb(255, 224, 155), glow));
+                        g.fill_circle(
+                            finds::place_x(x, place),
+                            finds::SHELF_Y - 12,
+                            radius + pulse,
+                            blend(wall, rgb(255, 224, 155), glow),
+                        );
                     }
                 }
             }
-            finds::draw_shelf(g, x, finds::SHELF_Y, &self.pet, self.room_frame as f32 / 1000.0);
+            finds::draw_shelf(
+                g,
+                x,
+                finds::SHELF_Y,
+                &self.pet,
+                self.room_frame as f32 / 1000.0,
+            );
         }
 
         let leaf = blend(rgb(87, 150, 110), rgb(56, 101, 87), darkness);
@@ -213,7 +330,14 @@ impl Ui<'_> {
             g.fill_ellipse(x + 6, 105 + lift, 6, 9, light_leaf);
             g.fill_ellipse(x + 7, 119 + lift, 8, 5, leaf);
             g.fill_round_rect(x - 10, 127 + lift, 20, 15, 4, pot);
-            g.fill_round_rect(x - 12, 125 + lift, 24, 5, 2, blend(rgb(223, 143, 102), pot, darkness));
+            g.fill_round_rect(
+                x - 12,
+                125 + lift,
+                24,
+                5,
+                2,
+                blend(rgb(223, 143, 102), pot, darkness),
+            );
         }
         if self.shows_decor(Decor::Plant) {
             let x = self.decor_x(Decor::Plant);
@@ -232,7 +356,14 @@ impl Ui<'_> {
         let drawer_x = self.decor_x(Decor::Drawers);
         if has_drawers && !g.misses(102 + lift, 143 + lift) {
             g.fill_round_rect(drawer_x - 21, 106 + lift, 43, 33, 4, cabinet);
-            g.fill_round_rect(drawer_x - 24, 103 + lift, 49, 6, 2, blend(rgb(208, 153, 108), cabinet, darkness));
+            g.fill_round_rect(
+                drawer_x - 24,
+                103 + lift,
+                49,
+                6,
+                2,
+                blend(rgb(208, 153, 108), cabinet, darkness),
+            );
             g.draw_fast_hline(drawer_x - 15, 122 + lift, 31, shade(cabinet));
             for y in [115, 130] {
                 g.draw_fast_hline(drawer_x - 3, y + lift, 7, trim);
@@ -242,7 +373,11 @@ impl Ui<'_> {
         }
         if self.shows_decor(Decor::Lamp) {
             let x = self.decor_x(Decor::Lamp);
-            let base = if has_drawers && (x - drawer_x).abs() <= 16 { 103 + lift } else { ROOM_FLOOR_Y - 4 };
+            let base = if has_drawers && (x - drawer_x).abs() <= 16 {
+                103 + lift
+            } else {
+                ROOM_FLOOR_Y - 4
+            };
             let lamp = blend(rgb(243, 211, 152), rgb(254, 198, 122), darkness);
             g.fill_rect(x - 1, base - 21, 3, 20, trim);
             g.fill_ellipse(x, base, 10, 2, trim);
@@ -270,8 +405,13 @@ impl Ui<'_> {
                 }
             } else if plant == Decor::Succulent {
                 for dx in [-7i32, -3, 0, 4, 8] {
-                    g.fill_ellipse(x + dx, base - 14 - (8 - dx.abs()), 3, 5 + (8 - dx.abs()) / 2,
-                        if dx % 2 != 0 { leaf } else { light_leaf });
+                    g.fill_ellipse(
+                        x + dx,
+                        base - 14 - (8 - dx.abs()),
+                        3,
+                        5 + (8 - dx.abs()) / 2,
+                        if dx % 2 != 0 { leaf } else { light_leaf },
+                    );
                 }
             } else {
                 for dx in [-8i32, 0, 8] {
@@ -284,7 +424,18 @@ impl Ui<'_> {
                     g.fill_circle(x + dx, top, 1, pal::YELLOW);
                 }
             }
-            g.fill_round_rect(x - 8, base - 10, 17, 11, 3, if plant == Decor::Succulent { rgb(91, 145, 171) } else { pot });
+            g.fill_round_rect(
+                x - 8,
+                base - 10,
+                17,
+                11,
+                3,
+                if plant == Decor::Succulent {
+                    rgb(91, 145, 171)
+                } else {
+                    pot
+                },
+            );
         }
 
         if has_perch {
@@ -298,22 +449,44 @@ impl Ui<'_> {
         }
 
         let blue_rug = self.shows_decor(Decor::Rug);
-        let rug_x = if blue_rug { self.decor_x(Decor::Rug) } else { CAT_X };
+        let rug_x = if blue_rug {
+            self.decor_x(Decor::Rug)
+        } else {
+            CAT_X
+        };
         let rug = blend(
-            if blue_rug { rgb(88, 153, 180) } else if self.room_cat != 0 { rgb(145, 120, 180) } else { rgb(213, 122, 131) },
+            if blue_rug {
+                rgb(88, 153, 180)
+            } else if self.room_cat != 0 {
+                rgb(145, 120, 180)
+            } else {
+                rgb(213, 122, 131)
+            },
             rgb(105, 75, 123),
             darkness,
         );
         g.fill_ellipse(rug_x, ROOM_FLOOR_Y + 4, 59, 9, shade(rug));
         g.fill_ellipse(rug_x, ROOM_FLOOR_Y + 3, 55, 7, rug);
-        g.draw_ellipse(rug_x, ROOM_FLOOR_Y + 3, 49, 4, blend(rgb(243, 178, 169), shade(rug), darkness));
+        g.draw_ellipse(
+            rug_x,
+            ROOM_FLOOR_Y + 3,
+            49,
+            4,
+            blend(rgb(243, 178, 169), shade(rug), darkness),
+        );
 
         if self.shows_decor(Decor::Bed) {
             let x = self.decor_x(Decor::Bed);
             let fabric = blend(rgb(168, 100, 139), rgb(104, 66, 124), darkness);
             g.fill_ellipse(x, ROOM_FLOOR_Y + 2, 31, 7, shade(fabric));
             g.fill_round_rect(x - 30, ROOM_FLOOR_Y - 16, 60, 18, 8, fabric);
-            g.fill_ellipse(x, ROOM_FLOOR_Y - 10, 25, 6, blend(rgb(233, 156, 175), fabric, darkness));
+            g.fill_ellipse(
+                x,
+                ROOM_FLOOR_Y - 10,
+                25,
+                6,
+                blend(rgb(233, 156, 175), fabric, darkness),
+            );
             g.fill_ellipse(x + 12, ROOM_FLOOR_Y - 12, 9, 4, trim);
             g.draw_fast_hline(x - 17, ROOM_FLOOR_Y - 3, 30, shade(fabric));
         }
@@ -341,10 +514,36 @@ impl Ui<'_> {
         g.fill_circle(pull_x, wy + 23, 2, trim);
 
         g.fill_round_rect(light_x - 5, WALL_LIGHT_Y - 6, 10, 22, 3, shade(trim));
-        g.fill_ellipse(light_x, WALL_LIGHT_Y + 2, 9, 5, if lit { rgb(255, 225, 136) } else { trim });
-        let glass = if lit { rgb(255, 216, 109) } else { rgb(132, 129, 152) };
-        g.fill_triangle(light_x - 14, WALL_LIGHT_Y - 2, light_x + 14, WALL_LIGHT_Y - 2, light_x - 8, WALL_LIGHT_Y - 14, glass);
-        g.fill_triangle(light_x - 8, WALL_LIGHT_Y - 14, light_x + 8, WALL_LIGHT_Y - 14, light_x + 14, WALL_LIGHT_Y - 2, glass);
+        g.fill_ellipse(
+            light_x,
+            WALL_LIGHT_Y + 2,
+            9,
+            5,
+            if lit { rgb(255, 225, 136) } else { trim },
+        );
+        let glass = if lit {
+            rgb(255, 216, 109)
+        } else {
+            rgb(132, 129, 152)
+        };
+        g.fill_triangle(
+            light_x - 14,
+            WALL_LIGHT_Y - 2,
+            light_x + 14,
+            WALL_LIGHT_Y - 2,
+            light_x - 8,
+            WALL_LIGHT_Y - 14,
+            glass,
+        );
+        g.fill_triangle(
+            light_x - 8,
+            WALL_LIGHT_Y - 14,
+            light_x + 8,
+            WALL_LIGHT_Y - 14,
+            light_x + 14,
+            WALL_LIGHT_Y - 2,
+            glass,
+        );
         g.draw_fast_hline(light_x - 14, WALL_LIGHT_Y - 2, 29, shade(glass));
     }
 
@@ -380,13 +579,21 @@ impl Ui<'_> {
             }
         }
         let anim = *self.animation();
-        let t = if anim.kind == Reaction::None { 0.0 } else { now.wrapping_sub(anim.at) as f32 / anim.duration as f32 };
+        let t = if anim.kind == Reaction::None {
+            0.0
+        } else {
+            now.wrapping_sub(anim.at) as f32 / anim.duration as f32
+        };
 
         let asleep = self.pet.sleeping();
         let meal = !asleep && anim.kind == Reaction::Eat;
         let meal_age = if meal { now.wrapping_sub(anim.at) } else { 0 };
         let meal_approach = meal && meal_age < anim.approach;
-        let meal_direction = if anim.bowl_x as f32 > anim.meal_from { 1 } else { -1 };
+        let meal_direction = if anim.bowl_x as f32 > anim.meal_from {
+            1
+        } else {
+            -1
+        };
         let laser_visible = self.laser_held;
         let elapsed = now.wrapping_sub(self.room_frame).min(150);
         self.room_frame = now;
@@ -404,7 +611,8 @@ impl Ui<'_> {
         let post_stop = post_x + POST_STANDOFF * post_side;
         let post_occupied = has_post
             && ((self.walk_target == post_stop
-                && (fabsf(self.cat_x - post_stop as f32) >= 0.5 || now.wrapping_sub(self.last_walk) < POST_SCRATCH_MS))
+                && (fabsf(self.cat_x - post_stop as f32) >= 0.5
+                    || now.wrapping_sub(self.last_walk) < POST_SCRATCH_MS))
                 || (self.visiting
                     && self.other_walk_to == post_stop as f32
                     && now.wrapping_sub(self.other_walk_at) < 1450 + POST_SCRATCH_MS));
@@ -417,14 +625,19 @@ impl Ui<'_> {
             || anim.kind != Reaction::None;
         self.update_social(now, busy);
         let visiting_action = self.social != Social::None;
-        let social_time = if visiting_action { now.wrapping_sub(self.social_at) } else { 0 };
+        let social_time = if visiting_action {
+            now.wrapping_sub(self.social_at)
+        } else {
+            0
+        };
         let social_approach = if visiting_action && social_time < SOCIAL_APPROACH_MS {
             sinf(social_time as f32 * PI / SOCIAL_APPROACH_MS as f32)
         } else {
             0.0
         };
         let social_beat = if visiting_action && social_time >= SOCIAL_APPROACH_MS {
-            sinf((social_time - SOCIAL_APPROACH_MS) as f32 * 0.012) * if selected != self.room_cat { -1.0 } else { 1.0 }
+            sinf((social_time - SOCIAL_APPROACH_MS) as f32 * 0.012)
+                * if selected != self.room_cat { -1.0 } else { 1.0 }
         } else {
             0.0
         };
@@ -441,7 +654,11 @@ impl Ui<'_> {
         if asleep {
             self.laser_pounce_mut().duration = 0;
         }
-        let mut room_pounce = PounceFrame { travel: 0.0, lift: 0.0, reach: 0.0 };
+        let mut room_pounce = PounceFrame {
+            travel: 0.0,
+            lift: 0.0,
+            reach: 0.0,
+        };
         let mut pounce_direction = self.walk_direction;
         if self.laser_pounce().active() {
             let lp = *self.laser_pounce();
@@ -455,7 +672,11 @@ impl Ui<'_> {
                     self.pet.toy_play(); // every pounce is play, with the laser or the feather
                     self.laser_play_credited = true;
                     self.fulfill_wish(Wish::Play);
-                    self.fulfill_wish(if self.tool == Tool::Feather { Wish::Feather } else { Wish::Laser });
+                    self.fulfill_wish(if self.tool == Tool::Feather {
+                        Wish::Feather
+                    } else {
+                        Wish::Laser
+                    });
                 }
                 self.laser_landed_at = now;
                 self.walk_start = self.cat_x;
@@ -463,7 +684,11 @@ impl Ui<'_> {
             }
         }
         let settle_step = elapsed as f32 / if asleep { 2600.0 } else { 2200.0 };
-        self.settle = constrain(self.settle + if asleep { settle_step } else { -settle_step }, 0.0, 1.0);
+        self.settle = constrain(
+            self.settle + if asleep { settle_step } else { -settle_step },
+            0.0,
+            1.0,
+        );
         if asleep {
             self.sleep_roll = sleeping_roll(now.wrapping_sub(self.sleep_started));
         }
@@ -478,14 +703,35 @@ impl Ui<'_> {
             || visiting_action
         {
             self.last_walk = now;
-        } else if fabsf(self.cat_x - self.walk_target as f32) < 0.5 && now.wrapping_sub(self.last_walk) >= 7000 {
+        } else if fabsf(self.cat_x - self.walk_target as f32) < 0.5
+            && now.wrapping_sub(self.last_walk) >= 7000
+        {
             let stops = [
-                if self.visiting && selected != self.room_cat { 138 } else { 64 },
-                if self.visiting { if selected != self.room_cat { 158 } else { 80 } } else { CAT_X },
-                if self.visiting && selected == self.room_cat { 96 } else { 174 },
+                if self.visiting && selected != self.room_cat {
+                    138
+                } else {
+                    64
+                },
+                if self.visiting {
+                    if selected != self.room_cat { 158 } else { 80 }
+                } else {
+                    CAT_X
+                },
+                if self.visiting && selected == self.room_cat {
+                    96
+                } else {
+                    174
+                },
                 self.perch_x(),
             ];
-            let count = if self.pet.decor_placed(self.room_cat, Decor::Perch) && !self.other_perch_goal && self.other_perch_height < 5.0 { 4 } else { 3 };
+            let count = if self.pet.decor_placed(self.room_cat, Decor::Perch)
+                && !self.other_perch_goal
+                && self.other_perch_height < 5.0
+            {
+                4
+            } else {
+                3
+            };
             self.walk_start = self.cat_x;
             let wish = self.wishes[sel];
             let wants_ball = wish == Wish::Play || wish == Wish::Ball;
@@ -504,7 +750,11 @@ impl Ui<'_> {
                 && fabsf(ball.x - self.cat_x) > 22.0
                 && (wants_ball || random(3) == 0)
             {
-                self.walk_target = constrain(lround(ball.x + if ball.x > self.cat_x { -12.0 } else { 12.0 }), 38, W - 38);
+                self.walk_target = constrain(
+                    lround(ball.x + if ball.x > self.cat_x { -12.0 } else { 12.0 }),
+                    38,
+                    W - 38,
+                );
             } else {
                 let mut stop;
                 loop {
@@ -527,35 +777,72 @@ impl Ui<'_> {
             && (!self.touching || laser_visible)
             && fabsf(self.cat_x - self.walk_target as f32) >= 0.5;
         let walk_step = elapsed as f32 / 450.0;
-        self.walk_blend = constrain(self.walk_blend + if walking { walk_step } else { -walk_step }, 0.0, 1.0);
+        self.walk_blend = constrain(
+            self.walk_blend + if walking { walk_step } else { -walk_step },
+            0.0,
+            1.0,
+        );
         if meal {
             let stop = anim.bowl_x - meal_direction * lround(32.0 * cat_scale(self.pet.stage()));
-            let progress = if meal_approach { meal_age as f32 / anim.approach as f32 } else { 1.0 };
+            let progress = if meal_approach {
+                meal_age as f32 / anim.approach as f32
+            } else {
+                1.0
+            };
             self.cat_x = anim.meal_from + (stop as f32 - anim.meal_from) * ease(progress);
             self.walk_target = lround(self.cat_x);
             self.walk_direction = meal_direction;
             self.walk_phase = fabsf(self.cat_x - anim.meal_from) * 0.31;
-            self.walk_blend = if meal_approach { 1.0f32.min(progress.min(1.0 - progress) * 6.0) } else { 0.0 };
+            self.walk_blend = if meal_approach {
+                1.0f32.min(progress.min(1.0 - progress) * 6.0)
+            } else {
+                0.0
+            };
         } else if walking {
-            self.walk_direction = if self.walk_target as f32 > self.cat_x { 1 } else { -1 };
+            self.walk_direction = if self.walk_target as f32 > self.cat_x {
+                1
+            } else {
+                -1
+            };
             let remaining = fabsf(self.cat_x - self.walk_target as f32);
             let distance = fabsf((self.walk_target as f32) - self.walk_start);
             let traveled = fabsf(self.cat_x - self.walk_start);
             let chasing = laser_visible && self.laser_mood == LaserMood::Stalk;
-            let speed = constrain(sqrtf((if chasing { remaining } else { traveled.min(remaining) }) / 12.0), 0.16, 1.0);
+            let speed = constrain(
+                sqrtf(
+                    (if chasing {
+                        remaining
+                    } else {
+                        traveled.min(remaining)
+                    }) / 12.0,
+                ),
+                0.16,
+                1.0,
+            );
             let stride_step = elapsed as f32 * if chasing { 0.031 } else { 0.036 } * speed;
-            let step = if remaining - stride_step < 0.5 { remaining } else { stride_step };
+            let step = if remaining - stride_step < 0.5 {
+                remaining
+            } else {
+                stride_step
+            };
             self.cat_x += self.walk_direction as f32 * step;
             if chasing {
                 self.walk_phase = fmodf(self.walk_phase + step * 0.30, 2.0 * PI);
             } else {
-                self.walk_phase = 2.0 * PI * 1.0f32.max(roundf(distance / 21.0)) * (traveled + step) / 1.0f32.max(distance);
+                self.walk_phase =
+                    2.0 * PI * 1.0f32.max(roundf(distance / 21.0)) * (traveled + step)
+                        / 1.0f32.max(distance);
             }
             self.last_walk = now;
         }
         let cat_x = lround(self.cat_x);
         let perch_target = if self.perch_goal {
-            PERCH_HEIGHT as f32 * ease(constrain(1.0 - fabsf(self.cat_x - self.perch_x() as f32) / 32.0, 0.0, 1.0))
+            PERCH_HEIGHT as f32
+                * ease(constrain(
+                    1.0 - fabsf(self.cat_x - self.perch_x() as f32) / 32.0,
+                    0.0,
+                    1.0,
+                ))
         } else {
             0.0
         };
@@ -577,7 +864,8 @@ impl Ui<'_> {
             && now.wrapping_sub(self.last_walk) < POST_SCRATCH_MS;
         let scratch_pose = |cat: &mut CatPose, age: u32| {
             cat.look = (-3 * post_side) as i8;
-            cat.scratch = ease(1.0f32.min(age.min(POST_SCRATCH_MS.wrapping_sub(age)) as f32 / 450.0));
+            cat.scratch =
+                ease(1.0f32.min(age.min(POST_SCRATCH_MS.wrapping_sub(age)) as f32 / 450.0));
             cat.scratch_phase = age as f32 * 0.013;
             cat.scratch_target = (-post_side * (POST_STANDOFF - 5)) as f32 / cat.scale;
         };
@@ -585,9 +873,17 @@ impl Ui<'_> {
             self.fulfill_wish(Wish::Perch);
         }
         let shade_step = elapsed as f32 / 630.0;
-        self.shade_position += constrain((self.room_shade[room] as u8) as f32 - self.shade_position, -shade_step, shade_step);
+        self.shade_position += constrain(
+            (self.room_shade[room] as u8) as f32 - self.shade_position,
+            -shade_step,
+            shade_step,
+        );
         let light_delta = elapsed as f32 / 4500.0;
-        self.darkness += constrain(daylight_darkness(asleep) - self.darkness, -light_delta, light_delta);
+        self.darkness += constrain(
+            daylight_darkness(asleep) - self.darkness,
+            -light_delta,
+            light_delta,
+        );
         let cat_dark = self.room_darkness(self.darkness, self.shade_position) * CAT_NIGHT_SHADE;
 
         let mut frame = RoomFrame {
@@ -609,7 +905,8 @@ impl Ui<'_> {
         };
         let mut pose = CatPose {
             dark: cat_dark,
-            scale: cat_scale(self.pet.stage()) * (1.0 - 0.23 * self.perch_height / PERCH_HEIGHT as f32),
+            scale: cat_scale(self.pet.stage())
+                * (1.0 - 0.23 * self.perch_height / PERCH_HEIGHT as f32),
             ..CatPose::default()
         };
         dress_cat(&mut pose, &self.pet, selected);
@@ -659,7 +956,9 @@ impl Ui<'_> {
         if now < self.blink_until && pose.eyes != art::Eyes::Happy {
             pose.eyes = art::Eyes::Closed;
         }
-        if (asleep && self.settle > 0.18 && self.settle < 0.48) || (!asleep && self.settle > 0.34 && self.settle < 0.58) {
+        if (asleep && self.settle > 0.18 && self.settle < 0.48)
+            || (!asleep && self.settle > 0.34 && self.settle < 0.58)
+        {
             pose.mouth = art::Mouth::Open;
         }
         if annoyed {
@@ -675,8 +974,16 @@ impl Ui<'_> {
         if visiting_action {
             pose.look = (3 * self.social_direction) as i8;
             let play = self.social == Social::Play;
-            pose.eyes = if play { art::Eyes::Happy } else { art::Eyes::Sad };
-            pose.mouth = if play { art::Mouth::Smile } else { art::Mouth::Open };
+            pose.eyes = if play {
+                art::Eyes::Happy
+            } else {
+                art::Eyes::Sad
+            };
+            pose.mouth = if play {
+                art::Mouth::Smile
+            } else {
+                art::Mouth::Open
+            };
             pose.tail = sinf(now as f32 * if play { 0.008 } else { 0.029 });
         }
 
@@ -685,7 +992,11 @@ impl Ui<'_> {
         match anim_kind {
             Reaction::Eat => {
                 if !asleep {
-                    let chew_age = if meal_approach { 0 } else { meal_age.wrapping_sub(anim.approach) };
+                    let chew_age = if meal_approach {
+                        0
+                    } else {
+                        meal_age.wrapping_sub(anim.approach)
+                    };
                     let chew = chew_age as f32 / anim_length(Reaction::Eat) as f32;
                     frame.bowl = true;
                     frame.bowl_level = 0.max(3 - (chew * 4.0) as i32);
@@ -695,7 +1006,11 @@ impl Ui<'_> {
                         let nibble = (1.0 + cosf(chew_age as f32 * 0.024)) * 0.5;
                         pose.eating = meal_direction as f32 * lean * (0.86 + 0.14 * nibble);
                         pose.eyes = art::Eyes::Happy;
-                        pose.mouth = if nibble > 0.55 { art::Mouth::Open } else { art::Mouth::Neutral };
+                        pose.mouth = if nibble > 0.55 {
+                            art::Mouth::Open
+                        } else {
+                            art::Mouth::Neutral
+                        };
                     }
                 }
             }
@@ -706,8 +1021,12 @@ impl Ui<'_> {
                 }
                 frame.purr = true;
             }
-            Reaction::NotHungry | Reaction::TooTired => {
-                pose.look = if (now / 150) % 2 != 0 { -3 } else { 3 }; // shakes head
+            Reaction::NotHungry => {
+                pose.look = if !(now / 150).is_multiple_of(2) {
+                    -3
+                } else {
+                    3
+                }; // shakes head
                 pose.mouth = art::Mouth::Neutral;
             }
             _ => {}
@@ -724,7 +1043,16 @@ impl Ui<'_> {
                 }
             }
             let sleep_step = elapsed as f32 / if other_asleep { 2600.0 } else { 2200.0 };
-            self.other_settle = constrain(self.other_settle + if other_asleep { sleep_step } else { -sleep_step }, 0.0, 1.0);
+            self.other_settle = constrain(
+                self.other_settle
+                    + if other_asleep {
+                        sleep_step
+                    } else {
+                        -sleep_step
+                    },
+                0.0,
+                1.0,
+            );
             if !visiting_action && (other_asleep || (ball_playing && ball.player == other)) {
                 self.other_walk_at = now;
                 self.other_walk_from = self.other_x;
@@ -732,7 +1060,9 @@ impl Ui<'_> {
             } else if !visiting_action && now.wrapping_sub(self.other_walk_at) >= 10500 {
                 self.other_walk_at = now;
                 self.other_walk_from = self.other_x;
-                let perch_free = self.pet.decor_placed(self.room_cat, Decor::Perch) && !self.perch_goal && self.perch_height < 5.0;
+                let perch_free = self.pet.decor_placed(self.room_cat, Decor::Perch)
+                    && !self.perch_goal
+                    && self.perch_height < 5.0;
                 self.other_perch_goal = perch_free && !self.other_perch_goal && random(3) == 0;
                 self.other_walk_to = if self.other_perch_goal {
                     self.perch_x() as f32
@@ -756,14 +1086,22 @@ impl Ui<'_> {
             }
             let progress = 1.0f32.min(now.wrapping_sub(self.other_walk_at) as f32 / 1450.0);
             if !visiting_action {
-                self.other_x = self.other_walk_from + (self.other_walk_to - self.other_walk_from) * ease(progress);
+                self.other_x = self.other_walk_from
+                    + (self.other_walk_to - self.other_walk_from) * ease(progress);
             }
             let visitor_pounce = self.laser_pounces[oi];
-            let mut visitor_leap = PounceFrame { travel: 0.0, lift: 0.0, reach: 0.0 };
+            let mut visitor_leap = PounceFrame {
+                travel: 0.0,
+                lift: 0.0,
+                reach: 0.0,
+            };
             if visitor_pounce.active() {
-                let age = 1.0f32.min(now.wrapping_sub(visitor_pounce.start) as f32 / visitor_pounce.duration as f32);
+                let age = 1.0f32.min(
+                    now.wrapping_sub(visitor_pounce.start) as f32 / visitor_pounce.duration as f32,
+                );
                 visitor_leap = pounce_frame(age);
-                self.other_x = visitor_pounce.from + (visitor_pounce.to - visitor_pounce.from) * visitor_leap.travel;
+                self.other_x = visitor_pounce.from
+                    + (visitor_pounce.to - visitor_pounce.from) * visitor_leap.travel;
                 if age >= 1.0 {
                     self.laser_pounces[oi].duration = 0;
                     self.other_walk_from = self.other_x;
@@ -780,14 +1118,24 @@ impl Ui<'_> {
                 sinf(progress * PI)
             };
             let other_height = if self.other_perch_goal {
-                PERCH_HEIGHT as f32 * ease(constrain(1.0 - fabsf(self.other_x - self.perch_x() as f32) / 32.0, 0.0, 1.0))
+                PERCH_HEIGHT as f32
+                    * ease(constrain(
+                        1.0 - fabsf(self.other_x - self.perch_x() as f32) / 32.0,
+                        0.0,
+                        1.0,
+                    ))
             } else {
                 0.0
             };
-            self.other_perch_height += constrain(other_height - self.other_perch_height, -height_step, height_step);
+            self.other_perch_height += constrain(
+                other_height - self.other_perch_height,
+                -height_step,
+                height_step,
+            );
             let mut companion = CatPose {
                 dark: cat_dark,
-                scale: cat_scale(self.pet.stage_of(other)) * (1.0 - 0.25 * self.other_perch_height / PERCH_HEIGHT as f32),
+                scale: cat_scale(self.pet.stage_of(other))
+                    * (1.0 - 0.25 * self.other_perch_height / PERCH_HEIGHT as f32),
                 ..CatPose::default()
             };
             dress_cat(&mut companion, &self.pet, other);
@@ -808,7 +1156,9 @@ impl Ui<'_> {
             }
             {
                 let other_anim = &mut self.reactions[oi];
-                if other_anim.kind != Reaction::None && now.wrapping_sub(other_anim.at) >= other_anim.duration {
+                if other_anim.kind != Reaction::None
+                    && now.wrapping_sub(other_anim.at) >= other_anim.duration
+                {
                     other_anim.kind = Reaction::None;
                 }
             }
@@ -841,12 +1191,23 @@ impl Ui<'_> {
                 companion.blush = true;
                 frame.other_heart = true;
             } else if other_anim.kind == Reaction::Eat {
-                companion.mouth = if now / 170 % 2 != 0 { art::Mouth::Open } else { art::Mouth::Smile };
+                companion.mouth = if !(now / 170).is_multiple_of(2) {
+                    art::Mouth::Open
+                } else {
+                    art::Mouth::Smile
+                };
                 frame.other_bowl = true;
             }
             let other_jump = lround(visitor_leap.lift * visitor_pounce.lift)
                 + if visiting_action {
-                    lround(0.0f32.max(-social_beat) * if self.social == Social::Play { 11.0 } else { 5.0 })
+                    lround(
+                        0.0f32.max(-social_beat)
+                            * if self.social == Social::Play {
+                                11.0
+                            } else {
+                                5.0
+                            },
+                    )
                 } else {
                     0
                 };
@@ -862,21 +1223,40 @@ impl Ui<'_> {
                 } else if visiting_action {
                     -self.social_direction
                 } else if visitor_active {
-                    if visitor_pounce.to < visitor_pounce.from { -1 } else { 1 }
+                    if visitor_pounce.to < visitor_pounce.from {
+                        -1
+                    } else {
+                        1
+                    }
                 } else if self.other_walk_to < self.other_walk_from {
                     -1
                 } else {
                     1
                 },
-                phase: if visiting_action { social_time as f32 * 0.009 } else { progress * 4.0 * PI },
-                reach: if visiting_action { 0.0f32.max(-social_beat) * 0.55 } else { visitor_leap.reach },
+                phase: if visiting_action {
+                    social_time as f32 * 0.009
+                } else {
+                    progress * 4.0 * PI
+                },
+                reach: if visiting_action {
+                    0.0f32.max(-social_beat) * 0.55
+                } else {
+                    visitor_leap.reach
+                },
                 reaches_up: !visiting_action && visitor_pounce.reaches_up,
             };
             frame.other_floor = ROOM_FLOOR_Y - lround(self.other_perch_height);
         }
 
         let social_jump = if visiting_action {
-            lround(0.0f32.max(social_beat) * if self.social == Social::Play { 11.0 } else { 5.0 })
+            lround(
+                0.0f32.max(social_beat)
+                    * if self.social == Social::Play {
+                        11.0
+                    } else {
+                        5.0
+                    },
+            )
         } else {
             0
         };
@@ -913,21 +1293,34 @@ impl Ui<'_> {
             } else {
                 self.walk_direction
             },
-            phase: if visiting_action { social_time as f32 * 0.009 } else { self.walk_phase },
-            reach: if visiting_action { 0.0f32.max(social_beat) * 0.55 } else { room_pounce.reach },
+            phase: if visiting_action {
+                social_time as f32 * 0.009
+            } else {
+                self.walk_phase
+            },
+            reach: if visiting_action {
+                0.0f32.max(social_beat) * 0.55
+            } else {
+                room_pounce.reach
+            },
             reaches_up: !visiting_action && lp.reaches_up,
         };
         frame.cat_floor = cat_floor;
         frame.head_top = head_top;
         frame.t = t;
         frame.asleep = asleep;
-        frame.social_mark = visiting_action && social_time >= SOCIAL_APPROACH_MS && fabsf(social_beat) > 0.75;
+        frame.social_mark =
+            visiting_action && social_time >= SOCIAL_APPROACH_MS && fabsf(social_beat) > 0.75;
 
         // Speech bubble for reactions and for needs while idle
         let kind = self.animation().kind;
-        if matches!(kind, Reaction::NotHungry | Reaction::TooTired | Reaction::WokeUp) {
+        if matches!(kind, Reaction::NotHungry | Reaction::WokeUp) {
             frame.bubble = kind;
-        } else if kind == Reaction::None && !asleep && !visiting_action && (now / 4000) % 2 != 0 {
+        } else if kind == Reaction::None
+            && !asleep
+            && !visiting_action
+            && !(now / 4000).is_multiple_of(2)
+        {
             let st = self.pet.stats();
             if st.food < 250 {
                 frame.bubble = Reaction::Eat;
@@ -939,7 +1332,10 @@ impl Ui<'_> {
         }
 
         self.layout_room_names(cat_x);
-        self.update_moments(now, asleep || busy || visiting_action || walking || self.settle > 0.0);
+        self.update_moments(
+            now,
+            asleep || busy || visiting_action || walking || self.settle > 0.0,
+        );
         self.update_status(now);
         self.place_bubble(now, cat_x, head_top);
         self.present(STAGE_Y, STAGE_H, |ui, g| ui.draw_room_frame(g, &frame));
@@ -973,7 +1369,14 @@ impl Ui<'_> {
                 if let Some(find) = self.pet.visitor() {
                     self.visitor_at = now.max(1);
                     self.visitor_find = find;
-                    self.toast(text!(40, "The {} brought a visitor", NATURE[(find - crate::life::OUTSIDE.start) as usize]), false);
+                    self.toast(
+                        text!(
+                            40,
+                            "The {} brought a visitor",
+                            NATURE[(find - crate::life::OUTSIDE.start) as usize]
+                        ),
+                        false,
+                    );
                 }
             }
             _ => {}
@@ -986,7 +1389,11 @@ impl Ui<'_> {
         if !self.pet.shelf_in(self.room_cat) {
             return None;
         }
-        Some((self.pet.shelf_find(place)?, finds::place_x(self.shelf_x(), place) - 12, ROOM_FLOOR_Y + 9))
+        Some((
+            self.pet.shelf_find(place)?,
+            finds::place_x(self.shelf_x(), place) - 12,
+            ROOM_FLOOR_Y + 9,
+        ))
     }
 
     fn draw_window_life(&self, g: &mut Gfx, wx: i32, wy: i32) {
@@ -1010,7 +1417,7 @@ impl Ui<'_> {
         let up = ease((age.min(VISITOR_MS - age) as f32 / 700.0).min(1.0));
         let x = wx + 40;
         let y = wy + 40 + lround((1.0 - up) * 30.0);
-        if self.visitor_find % 2 == 0 {
+        if self.visitor_find.is_multiple_of(2) {
             let (red, dark) = (rgb(190, 104, 58), rgb(140, 70, 40));
             g.fill_ellipse(x + 10, y - 5, 6, 13, dark);
             g.fill_circle(x + 9, y - 17, 5, dark);
@@ -1020,12 +1427,20 @@ impl Ui<'_> {
             g.fill_circle(x - 4, y - 10, 1, pal::INK);
             g.fill_ellipse(x - 1, y + 5, 4, 7, rgb(248, 214, 176));
         } else {
-            let bob = if now / 600 % 3 == 0 { 2 } else { 0 };
+            let bob = if (now / 600).is_multiple_of(3) { 2 } else { 0 };
             g.fill_triangle(x + 5, y, x + 16, y - 4, x + 14, y + 4, rgb(52, 92, 158));
             g.fill_ellipse(x, y, 9, 8, rgb(84, 142, 214));
             g.fill_ellipse(x - 2, y + 3, 6, 5, rgb(248, 196, 140));
             g.fill_circle(x - 6, y - 8 + bob, 6, rgb(84, 142, 214));
-            g.fill_triangle(x - 11, y - 9 + bob, x - 11, y - 5 + bob, x - 16, y - 7 + bob, rgb(240, 160, 60));
+            g.fill_triangle(
+                x - 11,
+                y - 9 + bob,
+                x - 11,
+                y - 5 + bob,
+                x - 16,
+                y - 7 + bob,
+                rgb(240, 160, 60),
+            );
             g.fill_circle(x - 8, y - 9 + bob, 1, pal::INK);
         }
     }
@@ -1038,11 +1453,16 @@ impl Ui<'_> {
         if let Some((find, x, y)) = self.fallen_find() {
             let drop = (now.wrapping_sub(self.fall_at) as f32 / 1000.0 - 0.4).clamp(0.0, 0.5) * 2.0;
             let from = finds::SHELF_Y - 12;
-            finds::draw_find(g, find, x + 12 - lround(drop * 12.0), from + lround((y - from) as f32 * drop * drop));
+            finds::draw_find(
+                g,
+                find,
+                x + 12 - lround(drop * 12.0),
+                from + lround((y - from) as f32 * drop * drop),
+            );
         }
         if self.shows_box() && !g.misses(ROOM_FLOOR_Y - 26, ROOM_FLOOR_Y + 18) {
             finds::draw_small_box(g, BOX_X, ROOM_FLOOR_Y + 14);
-            if now / 700 % 2 == 0 {
+            if (now / 700).is_multiple_of(2) {
                 deck::sparkle(g, BOX_X - 22, ROOM_FLOOR_Y - 16, 3, deck::GOLD);
             } else {
                 deck::sparkle(g, BOX_X + 20, ROOM_FLOOR_Y - 20, 3, deck::GOLD);
@@ -1058,7 +1478,13 @@ impl Ui<'_> {
                     continue;
                 }
                 let hx = cat_x - 20 + i * 20 + (sinf(p * 6.0 + i as f32) * 6.0) as i32;
-                art::draw_heart(g, hx, f.head_top + 10 - (p * 40.0) as i32, 5 + i % 2, pal::RED);
+                art::draw_heart(
+                    g,
+                    hx,
+                    f.head_top + 10 - (p * 40.0) as i32,
+                    5 + i % 2,
+                    pal::RED,
+                );
             }
         }
         if self.visiting {
@@ -1066,7 +1492,12 @@ impl Ui<'_> {
                 art::draw_heart(g, f.other.x + 14, f.other_floor - 57, 4, pal::PINK);
             }
             if f.other_bowl {
-                art::draw_bowl(g, f.other.x + if f.other.x < W / 2 { -28 } else { 28 }, f.other_floor, 2);
+                art::draw_bowl(
+                    g,
+                    f.other.x + if f.other.x < W / 2 { -28 } else { 28 },
+                    f.other_floor,
+                    2,
+                );
             }
             f.other.draw(g);
         }
@@ -1078,8 +1509,20 @@ impl Ui<'_> {
             if self.social == Social::Play {
                 art::draw_heart(g, center, ROOM_FLOOR_Y - 43, 4, pal::PINK);
             } else {
-                g.draw_line(center - 8, ROOM_FLOOR_Y - 35, center - 3, ROOM_FLOOR_Y - 28, pal::YELLOW);
-                g.draw_line(center + 8, ROOM_FLOOR_Y - 35, center + 3, ROOM_FLOOR_Y - 28, pal::YELLOW);
+                g.draw_line(
+                    center - 8,
+                    ROOM_FLOOR_Y - 35,
+                    center - 3,
+                    ROOM_FLOOR_Y - 28,
+                    pal::YELLOW,
+                );
+                g.draw_line(
+                    center + 8,
+                    ROOM_FLOOR_Y - 35,
+                    center + 3,
+                    ROOM_FLOOR_Y - 28,
+                    pal::YELLOW,
+                );
             }
         }
 
@@ -1089,13 +1532,25 @@ impl Ui<'_> {
             g.set_text_datum(Datum::MiddleCenter);
             for i in 0..3 {
                 let p = fmodf(now as f32 * 0.0004 + i as f32 / 3.0, 1.0);
-                g.set_font(if p > 0.6 { Font::SansBold9 } else { Font::Font2 });
-                g.draw_string("z", cat_x - 30 + (p * 40.0) as i32, f.cat_floor - 50 - (p * 50.0) as i32);
+                g.set_font(if p > 0.6 {
+                    Font::SansBold9
+                } else {
+                    Font::Font2
+                });
+                g.draw_string(
+                    "z",
+                    cat_x - 30 + (p * 40.0) as i32,
+                    f.cat_floor - 50 - (p * 50.0) as i32,
+                );
             }
         }
 
         if f.bubble != Reaction::None {
-            let bubble_x = if cat_x > 155 { cat_x - 73 } else { cat_x + (40.0 * f.cat.pose.scale) as i32 };
+            let bubble_x = if cat_x > 155 {
+                cat_x - 73
+            } else {
+                cat_x + (40.0 * f.cat.pose.scale) as i32
+            };
             self.draw_bubble(g, bubble_x, 80.max(f.head_top - 8), f.bubble);
         } else {
             self.draw_wish_bubble(g);
@@ -1145,15 +1600,28 @@ impl Ui<'_> {
         }
         let guest_x = lround(self.other_x);
         let active_left = active_x < guest_x || (active_x == guest_x && selected == 0);
-        let left_cat = if active_left { selected } else { self.other_cat };
-        let right_cat = if active_left { self.other_cat } else { selected };
+        let left_cat = if active_left {
+            selected
+        } else {
+            self.other_cat
+        };
+        let right_cat = if active_left {
+            self.other_cat
+        } else {
+            selected
+        };
         let half_left = (self.stage.text_width(self.pet.name(left_cat)) + NAME_TAG_PADDING + 1) / 2;
-        let half_right = (self.stage.text_width(self.pet.name(right_cat)) + NAME_TAG_PADDING + 1) / 2;
+        let half_right =
+            (self.stage.text_width(self.pet.name(right_cat)) + NAME_TAG_PADDING + 1) / 2;
         let separation = half_left + half_right + 7;
         let mut left = constrain(active_x.min(guest_x), half_left + 2, W - half_left - 2);
         let mut right = constrain(active_x.max(guest_x), half_right + 2, W - half_right - 2);
         if right - left < separation {
-            left = constrain((left + right - separation) / 2, half_left + 2, W - half_right - separation - 2);
+            left = constrain(
+                (left + right - separation) / 2,
+                half_left + 2,
+                W - half_right - separation - 2,
+            );
             right = left + separation;
         }
         self.place_name_tag(left_cat, left, y);
@@ -1168,8 +1636,16 @@ impl Ui<'_> {
         }
         g.set_text_datum(Datum::MiddleCenter);
         g.fill_round_rect(tag.x, tag.y, tag.width, NAME_TAG_H, 3, pal::WHITE);
-        g.set_text_color(if cat == self.pet.selected() { pal::INK } else { rgb(109, 103, 120) });
-        g.draw_string(self.pet.name(cat), tag.x + tag.width / 2, tag.y + NAME_TAG_H / 2);
+        g.set_text_color(if cat == self.pet.selected() {
+            pal::INK
+        } else {
+            rgb(109, 103, 120)
+        });
+        g.draw_string(
+            self.pet.name(cat),
+            tag.x + tag.width / 2,
+            tag.y + NAME_TAG_H / 2,
+        );
     }
 
     fn draw_room_names(&self, g: &mut Gfx) {
@@ -1234,9 +1710,22 @@ impl Ui<'_> {
             let before_partner = self.pet.partner(selected);
             let before_count = self.pet.count();
             self.pet.finish_visit(self.other_cat, action);
-            if self.pet.count() != before_count || self.pet.partner(self.pet.selected()) != before_partner {
+            if self.pet.count() != before_count
+                || self.pet.partner(self.pet.selected()) != before_partner
+            {
                 let born = self.pet.count() != before_count;
-                self.toast(text!(40, "{}", if born { "A kitten is born!" } else { "They are a couple now" }), true);
+                self.toast(
+                    text!(
+                        40,
+                        "{}",
+                        if born {
+                            "A kitten is born!"
+                        } else {
+                            "They are a couple now"
+                        }
+                    ),
+                    true,
+                );
             }
             if action == Social::Play {
                 self.fulfill_play_with_cat(self.other_cat);
@@ -1245,14 +1734,21 @@ impl Ui<'_> {
             return;
         }
         let approach = ease(1.0f32.min(age as f32 / SOCIAL_APPROACH_MS as f32));
-        let middle = (age.max(SOCIAL_APPROACH_MS) - SOCIAL_APPROACH_MS) as f32 / (SOCIAL_SCENE_MS - SOCIAL_APPROACH_MS) as f32;
+        let middle = (age.max(SOCIAL_APPROACH_MS) - SOCIAL_APPROACH_MS) as f32
+            / (SOCIAL_SCENE_MS - SOCIAL_APPROACH_MS) as f32;
         let beat = sinf(middle * 5.0 * PI) * sinf(middle * PI);
         let play = self.social == Social::Play;
-        let spread = if play { 25.0 - 5.0 * beat } else { 25.0 - 8.0 * beat + 14.0 * ease(middle) };
+        let spread = if play {
+            25.0 - 5.0 * beat
+        } else {
+            25.0 - 8.0 * beat + 14.0 * ease(middle)
+        };
         let together = if play { beat * 9.0 } else { 0.0 };
         let direction = self.social_direction as f32;
-        self.cat_x = self.social_from + (CAT_X as f32 - direction * spread + together - self.social_from) * approach;
-        self.other_x = self.social_other_from + (CAT_X as f32 + direction * spread + together - self.social_other_from) * approach;
+        self.cat_x = self.social_from
+            + (CAT_X as f32 - direction * spread + together - self.social_from) * approach;
+        self.other_x = self.social_other_from
+            + (CAT_X as f32 + direction * spread + together - self.social_other_from) * approach;
     }
 
     fn update_ball(&mut self, now: u32, elapsed: u32) {
@@ -1264,13 +1760,23 @@ impl Ui<'_> {
         }
         if ball.play_at != 0 {
             let play_time = now.wrapping_sub(ball.play_at);
-            let player_x = if ball.player == selected { self.cat_x } else { self.other_x };
+            let player_x = if ball.player == selected {
+                self.cat_x
+            } else {
+                self.other_x
+            };
             let asleep = self.pet.sleeping_cat(ball.player);
             ball.x = player_x + sinf(play_time as f32 * PI / 420.0) * 13.0;
             if play_time >= 2450 || asleep {
                 ball.play_at = 0;
                 ball.last_play = now;
-                ball.speed = if asleep { 0.0 } else if player_x < (W / 2) as f32 { 105.0 } else { -105.0 };
+                ball.speed = if asleep {
+                    0.0
+                } else if player_x < (W / 2) as f32 {
+                    105.0
+                } else {
+                    -105.0
+                };
                 self.last_walk = now;
             }
             self.balls[room] = ball;
@@ -1321,7 +1827,14 @@ impl Ui<'_> {
         }
     }
 
-    fn draw_room_ball(&self, g: &mut Gfx, now: u32, mut cat_x: i32, mut cat_floor: i32, pose: &CatPose) {
+    fn draw_room_ball(
+        &self,
+        g: &mut Gfx,
+        now: u32,
+        mut cat_x: i32,
+        mut cat_floor: i32,
+        pose: &CatPose,
+    ) {
         let ball = &self.balls[self.room_cat as usize];
         if !ball.placed {
             return;
@@ -1335,13 +1848,27 @@ impl Ui<'_> {
             if ball.player != self.pet.selected() {
                 cat_x = lround(self.other_x);
                 cat_floor = ROOM_FLOOR_Y - lround(self.other_perch_height);
-                paw = CatPose { scale: cat_scale(self.pet.stage_of(ball.player)), ..CatPose::default() };
-                color_cat(&mut paw, self.pet.coat(ball.player), self.pet.features(ball.player));
+                paw = CatPose {
+                    scale: cat_scale(self.pet.stage_of(ball.player)),
+                    ..CatPose::default()
+                };
+                color_cat(
+                    &mut paw,
+                    self.pet.coat(ball.player),
+                    self.pet.features(ball.player),
+                );
             }
             let paw_x = cat_x + hand * (5.0 + effort * 8.0) as i32;
             y -= (fabsf(sinf(phase * 2.0)) * 4.0) as i32;
-            art::wide_line(g, cat_x + hand * (7.0 * paw.scale) as i32, cat_floor - 11, paw_x,
-                cat_floor - 6 - (effort * 2.0) as i32, 4.0, paw.fur);
+            art::wide_line(
+                g,
+                cat_x + hand * (7.0 * paw.scale) as i32,
+                cat_floor - 11,
+                paw_x,
+                cat_floor - 6 - (effort * 2.0) as i32,
+                4.0,
+                paw.fur,
+            );
             g.fill_ellipse(paw_x, cat_floor - 6 - (effort * 2.0) as i32, 4, 3, paw.fur);
         } else {
             y -= (fabsf(sinf(now as f32 * 0.013)) * 12.0f32.min(fabsf(ball.speed) * 0.12)) as i32;
@@ -1363,7 +1890,6 @@ impl Ui<'_> {
                 art::draw_fish(g, cx, cy, 12, rgb(240, 140, 60));
                 art::wide_line(g, cx - 10, cy - 9, cx + 10, cy + 9, 1.5, pal::RED);
             }
-            Reaction::TooTired => art::draw_bolt(g, cx, cy, 10, rgb(190, 190, 190)),
             Reaction::WokeUp => {
                 g.set_font(Font::SansBold12);
                 g.set_text_color(pal::INK);
