@@ -70,6 +70,10 @@ public class CompanionActivity extends ZguiActivity {
 
     public long installedVersion() throws Exception { return Updates.installedVersion(this); }
 
+    public void openVideo() {
+        startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://youtu.be/rLVrx-d7fhA")));
+    }
+
     public String installUpdate(String path) {
         try { return Updates.install(this, path); }
         catch (Exception error) { return error.getMessage(); }

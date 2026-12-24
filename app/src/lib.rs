@@ -938,6 +938,17 @@ fn Settings() -> impl IntoView {
                     Button(variant=ButtonVariant::Secondary,disabled=Signal::derive_local(move ||busy.get() || update.with(Option::is_none)),on:click=move |_| install_update(install_state.clone())) {"Install"}
                 }
             }
+            column(class="card") {
+                row(class="toggle-row") {
+                    column(class="grow") {
+                        text(class="section") {"Demo video"}
+                        text(class="hint") {"See what CyberCat can do"}
+                    }
+                    Button(variant=ButtonVariant::Secondary,class="fit",on:click=move |_| if let Err(error) = scanner::open_video() {
+                        message.set(error);
+                    }) {"Watch"}
+                }
+            }
         }
     };
     #[cfg(not(target_os = "android"))]

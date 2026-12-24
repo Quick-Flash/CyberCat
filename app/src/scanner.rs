@@ -209,6 +209,23 @@ pub fn installed_version() -> Result<u64, String> {
 }
 
 /// Hands a verified APK to Android's installer; returns the message to show.
+pub fn open_video() -> Result<(), String> {
+    let app = APP.get().ok_or("Android activity unavailable")?;
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| {
+        let raw = app.activity_as_ptr().cast();
+        let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
+        env.call_method(
+            activity.as_ref(),
+            jni_str!("openVideo"),
+            jni_sig!("()V"),
+            &[],
+        )?;
+        Ok(())
+    })
+    .map_err(|error: jni::errors::Error| error.to_string())
+}
+
 pub fn install_update(path: &str) -> Result<String, String> {
     let app = APP.get().ok_or("Android activity unavailable")?;
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
