@@ -5,7 +5,7 @@ CyberCat is a fork of [DigiCat](https://github.com/aquascape123/digicat) by aqua
 A tiny cat that lives on your desk. Feed it, play with it, stroke it, put it to bed,
 and watch it grow from kitten to adult cat. It remembers everything across power cycles.
 
-[![Watch the CyberCat demo video](docs/demo.jpg)](https://youtu.be/rLVrx-d7fhA)
+[![Watch the CyberCat demo video](docs/demo.jpg)](https://youtu.be/cOHjZEVgwPQ)
 
 ![case preview](case/preview.png)
 
